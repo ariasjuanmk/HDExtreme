@@ -41,7 +41,7 @@ jobs:
         run: xvfb-run -a ./build/PluginHostTest_artefacts/Release/PluginHostTest "build/HDExtreme_artefacts/Release/VST3/HD Extreme.vst3"
 
   windows:
-    runs-on: windows-latest
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - name: Dependencias (con ASIO)
