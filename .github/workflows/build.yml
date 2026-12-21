@@ -58,10 +58,10 @@ jobs:
       - name: Armar paquete
         shell: bash
         run: |
-          mkdir -p dist/HD Extreme
-          cp build/HDExtreme_artefacts/Release/Standalone/HD Extreme.exe dist/HD Extreme/
-          cp -r "build/HDExtreme_artefacts/Release/VST3/HD Extreme.vst3" dist/HD Extreme/
-          cp LEEME.txt LICENSE dist/HD Extreme/
+          mkdir -p dist/HDExtreme
+          cp "build/HDExtreme_artefacts/Release/Standalone/HD Extreme.exe" dist/HDExtreme/
+          cp -r "build/HDExtreme_artefacts/Release/VST3/HD Extreme.vst3" dist/HDExtreme/
+          cp LEEME.txt LICENSE dist/HDExtreme/
       - name: Instalador (Inno Setup)
         shell: pwsh
         run: |
