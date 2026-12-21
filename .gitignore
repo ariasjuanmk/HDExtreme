@@ -1,0 +1,6 @@
+build/
+libs/JUCE/
+libs/NeuralAmpModelerCore/
+libs/asiosdk/
+*.user
+.vs/

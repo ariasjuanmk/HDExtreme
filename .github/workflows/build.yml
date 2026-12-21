@@ -1,0 +1,87 @@
+# Compila HD Extreme para Windows (programa + VST3 + instalador) cada vez que subís cambios.
+# El resultado queda en la pestaña "Actions" -> la última ejecución -> "Artifacts".
+# Si creás un tag que empiece con "v" (ej: v0.1.0), además publica una "Release" para descargar.
+name: Compilar
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Clave pública de TONE3000 (t3k_pub_...). Opcional: cargala en
+# Settings > Secrets and variables > Actions > Variables con el nombre T3K_PUBLISHABLE_KEY.
+# Si no está, cada usuario la puede cargar en la app la primera vez.
+env:
+  T3K_PUBLISHABLE_KEY: ${{ vars.T3K_PUBLISHABLE_KEY }}
+
+jobs:
+  linux-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Paquetes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libasound2-dev libxrandr-dev libxinerama-dev libxcursor-dev \
+            libfreetype-dev libfontconfig1-dev libgl1-mesa-dev libxcomposite-dev xvfb
+      - name: Dependencias
+        run: ./scripts/get-deps.sh
+      - name: Compilar
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j4
+      - name: Pruebas del motor
+        run: ./build/EngineTest_artefacts/Release/EngineTest libs/NeuralAmpModelerCore/example_models/wavenet_a1_standard.nam build/test-tmp
+      - name: Prueba del VST3 en un host
+        run: xvfb-run -a ./build/PluginHostTest_artefacts/Release/PluginHostTest "build/HDExtreme_artefacts/Release/VST3/HD Extreme.vst3"
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencias (con ASIO)
+        shell: bash
+        run: ./scripts/get-deps.sh --asio
+      - name: Compilar
+        shell: bash
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DASIO_SDK_DIR="$PWD/libs/asiosdk" -DHDX_TESTS=ON
+          cmake --build build --config Release --parallel
+      - name: Pruebas del motor
+        shell: bash
+        run: ./build/EngineTest_artefacts/Release/EngineTest.exe libs/NeuralAmpModelerCore/example_models/wavenet_a1_standard.nam build/test-tmp
+      - name: Armar paquete
+        shell: bash
+        run: |
+          mkdir -p dist/HD Extreme
+          cp build/HDExtreme_artefacts/Release/Standalone/HD Extreme.exe dist/HD Extreme/
+          cp -r "build/HDExtreme_artefacts/Release/VST3/HD Extreme.vst3" dist/HD Extreme/
+          cp LEEME.txt LICENSE dist/HD Extreme/
+      - name: Instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          & $iscc installer/HDExtreme.iss
+      - name: Comprimir
+        shell: pwsh
+        run: Compress-Archive -Path dist/HDExtreme/* -DestinationPath dist/HDExtreme-Windows-portable.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HDExtreme-Windows
+          path: |
+            dist/HDExtreme-Windows-Instalador.exe
+            dist/HDExtreme-Windows-portable.zip
+      - name: Publicar release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/HDExtreme-Windows-Instalador.exe
+            dist/HDExtreme-Windows-portable.zip

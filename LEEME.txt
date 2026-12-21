@@ -1,0 +1,46 @@
+HD Extreme - amplis NAM + IRs + pedalera, para el POD HD300 (o cualquier placa)
+==============================================================================
+
+QUÉ ES
+  Un programa gratuito y de código abierto que convierte tu computadora en una
+  pedalera completa: puerta de ruido, booster, ampli (modelos NAM), EQ, IR de caja,
+  compresor, delay y reverb. Funciona como programa (HD Extreme.exe) y como plugin
+  VST3 para grabar en Reaper, Cubase, etc.
+
+INICIO RÁPIDO
+  1. Instalá el driver ASIO del POD HD300 desde line6.com (Soporte > Descargas).
+  2. Conectá el POD por USB y abrí HD Extreme. Tocá "Config. POD".
+  3. En el POD: armá un preset con el ampli y los efectos APAGADOS y bajá
+     "USB Monitor" al mínimo (así no escuchás la guitarra limpia mezclada).
+  4. En "Amplis" tocá "Buscar amplis en TONE3000": se abre el catálogo en tu
+     navegador, elegís uno y se baja solo a tu biblioteca. Lo mismo en "Cajas"
+     (IRs) y, si querés, en "Pedales" (capturas de pedales reales).
+     También podés arrastrar tus propios .nam y .wav a la ventana.
+  5. Elegí ampli y caja de la lista. Subí "Entrada" hasta que suene con fuerza.
+  6. Guardá el preset. En "Switches / MIDI..." asigná los switches del POD o teclas.
+
+ATAJOS DE TECLADO
+  1-9 = prender/apagar pedales   Flechas = preset anterior/siguiente   T = tap tempo
+
+DÓNDE QUEDAN TUS ARCHIVOS
+  Documentos\HD Extreme\Amps, \Pedales, \Cajas y \Presets
+
+COMPARTIR
+  "Exportar para compartir..." crea un archivo .hdextreme con el preset y tus
+  archivos propios. Lo que bajaste de TONE3000 no se copia (sus reglas no lo
+  permiten): viaja como enlace y la otra persona lo baja gratis con su cuenta.
+
+VST3
+  El instalador copia el plugin a C:\Program Files\Common Files\VST3.
+  En Reaper: Opciones > Preferencias > VST > "Re-scan". Buscalo como "HD Extreme".
+
+TONE3000
+  Powered by TONE3000 (https://www.tone3000.com). Los tonos son de sus autores;
+  HD Extreme muestra el autor y la licencia de cada uno.
+
+LICENCIA
+  AGPL-3.0. Usa JUCE (AGPLv3), NeuralAmpModelerCore (MIT), el cliente de
+  ejemplo de TONE3000 (MIT) y el SDK de ASIO de
+  Steinberg (GPLv3). ASIO es una marca de Steinberg Media Technologies GmbH.
+  POD y Line 6 son marcas de sus dueños. HD Extreme es un proyecto
+  independiente y no está afiliado a Line 6.
