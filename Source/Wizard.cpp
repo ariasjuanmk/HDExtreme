@@ -229,7 +229,7 @@ void WizardComponent::showPage (int newPage)
                              "\342\200\242 Para el modo PEDAL: en esos presets dej\303\241 los efectos del POD sin efecto audible "
                              "(delay y reverb con la mezcla en 0, modulaci\303\263n con profundidad 0). Al pisar A-D el POD los prende, "
                              "pero no cambian el sonido: el que cambia es HD Extreme.\n\n"
-                             "\342\200\242 Si vas a ir a la consola: atr\303\241s del POD pon\303\251 OUTPUT MODE en LINE y us\303\241 la salida XLR."),
+                             "\342\200\242 Si vas a ir a la consola: atr\303\241s del POD pon\303\251 OUTPUT MODE en STUDIO y us\303\241 la salida XLR."),
                           dontSendNotification);
             break;
 
@@ -250,7 +250,7 @@ void WizardComponent::showPage (int newPage)
             title.setText (t ("4. Salida"), dontSendNotification);
             body.setText (t ("El sonido procesado sale por las salidas del POD (y por sus auriculares).\n\n"
                              "Para el sonidista: us\303\241 la salida balanceada XLR LEFT de atr\303\241s del POD directo a la consola (no hace falta caja directa), "
-                             "con el selector OUTPUT MODE en LINE. Para un ampli de guitarra, us\303\241 la salida de 1/4\" L/MONO con el selector en AMP.\n\n"
+                             "con OUTPUT MODE en STUDIO. Si hay zumbido, prob\303\241 el interruptor de masa (ground lift). Para un ampli de guitarra, us\303\241 la salida de 1/4\" L/MONO con OUTPUT MODE en LIVE.\n\n"
                              "Eleg\303\255 \"Consola\": suma izquierda y derecha y activa el limitador para que no sature.\n\n"
                              "El volumen final ajustalo con la perilla Salida de HD Extreme y el MASTER del POD."),
                           dontSendNotification);

@@ -22,7 +22,7 @@ INICIO RÁPIDO
   7. Guardá tus presets en ubicaciones como en el POD (1A, 1B... 32D).
 
 SALIDA A CONSOLA (SONIDISTA)
-  Usá la salida balanceada XLR LEFT de atrás del POD, con OUTPUT MODE en LINE,
+  Usá la salida balanceada XLR LEFT de atrás del POD, con OUTPUT MODE en STUDIO,
   y en HD Extreme activá "Mono (para consola)" y el limitador.
 
 ATAJOS DE TECLADO
