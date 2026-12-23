@@ -346,7 +346,7 @@ static void styleSmallLabel (Label& l, const String& t, bool dim = true)
     l.setColour (Label::textColourId, dim ? HDXLookAndFeel::textDim : HDXLookAndFeel::text);
 }
 
-HDXEditor::HDXEditor (HDXProcessor& p) : AudioProcessorEditor (p), proc (p)
+HDXPanel::HDXPanel (HDXProcessor& p) : proc (p)
 {
     setLookAndFeel (&lnf);
 
@@ -392,6 +392,9 @@ HDXEditor::HDXEditor (HDXProcessor& p) : AudioProcessorEditor (p), proc (p)
     addAndMakeVisible (switchesButton);
     helpButton.onClick = [this] { showGuide(); };
     addAndMakeVisible (helpButton);
+    zoomButton.setTooltip (juce::String (juce::CharPointer_UTF8 ("Tama\303\261o de la ventana (tambi\303\251n Ctrl + / Ctrl - / Ctrl 0, o arrastr\303\241 la esquina)")));
+    zoomButton.onClick = [this] { showZoomMenu(); };
+    addAndMakeVisible (zoomButton);
 
     // --- Biblioteca
     for (auto* b : { &ampsTab, &pedalsTab, &cabsTab, &presetsTab, &exploreTab })
@@ -575,14 +578,12 @@ HDXEditor::HDXEditor (HDXProcessor& p) : AudioProcessorEditor (p), proc (p)
     addAndMakeVisible (statusLabel);
 
     setWantsKeyboardFocus (true);
-    setResizable (true, true);
-    setResizeLimits (1100, 790, 2400, 1600);
-    setSize (1260, 860);
+    setSize (HDXEditor::designW, HDXEditor::designH);
 
     proc.addChangeListener (this);
     if (! proc.isWizardDone())
     {
-        SafePointer<HDXEditor> safe (this);
+        SafePointer<HDXPanel> safe (this);
         Timer::callAfterDelay (600, [safe] { if (safe != nullptr && safe->isShowing()) safe->showWizard(); });
     }
     setTab (Tab::amps);
@@ -590,7 +591,7 @@ HDXEditor::HDXEditor (HDXProcessor& p) : AudioProcessorEditor (p), proc (p)
     startTimerHz (30);
 }
 
-HDXEditor::~HDXEditor()
+HDXPanel::~HDXPanel()
 {
     if (switchesWindow != nullptr) delete switchesWindow.getComponent();
     if (wizardWindow != nullptr) delete wizardWindow.getComponent();
@@ -599,7 +600,7 @@ HDXEditor::~HDXEditor()
 }
 
 //==============================================================================
-void HDXEditor::paint (Graphics& g)
+void HDXPanel::paint (Graphics& g)
 {
     g.fillAll (HDXLookAndFeel::bg);
     auto area = getLocalBounds().reduced (12);
@@ -630,13 +631,15 @@ void HDXEditor::paint (Graphics& g)
     }
 }
 
-void HDXEditor::resized()
+void HDXPanel::resized()
 {
     auto area = getLocalBounds().reduced (12);
 
     auto header = area.removeFromTop (52).withTrimmedBottom (12);
     titleLabel.setBounds (header.removeFromLeft (160));
     helpButton.setBounds (header.removeFromRight (36).reduced (0, 4));
+    header.removeFromRight (6);
+    zoomButton.setBounds (header.removeFromRight (64).reduced (0, 4));
     header.removeFromRight (8);
     switchesButton.setBounds (header.removeFromRight (150).reduced (0, 4));
     header.removeFromRight (8);
@@ -781,15 +784,23 @@ void HDXEditor::resized()
 }
 
 //==============================================================================
-bool HDXEditor::keyPressed (const KeyPress& k)
+bool HDXPanel::keyPressed (const KeyPress& k)
 {
+    if (k.getModifiers().isCommandDown() && onZoom && getZoom)
+    {
+        const auto ch = k.getTextCharacter();
+        const int code = k.getKeyCode();
+        if (ch == '+' || ch == '=' || code == KeyPress::numberPadAdd) { onZoom (getZoom() + 0.1f); return true; }
+        if (ch == '-' || code == KeyPress::numberPadSubtract)          { onZoom (getZoom() - 0.1f); return true; }
+        if (ch == '0' || code == KeyPress::numberPad0)                 { onZoom (HDXEditor::fitScale()); return true; }
+    }
     if (dynamic_cast<TextEditor*> (getCurrentlyFocusedComponent()) != nullptr)
         return false;
     proc.handleKey (k.getKeyCode());
     return true;
 }
 
-void HDXEditor::timerCallback()
+void HDXPanel::timerCallback()
 {
     inMeter.setLevel (proc.engine.inputPeak.load());
     outMeter.setLevel (proc.engine.outputPeak.load());
@@ -807,7 +818,7 @@ void HDXEditor::timerCallback()
     if (++counter % 30 == 0) updateLabels();
 }
 
-void HDXEditor::changeListenerCallback (ChangeBroadcaster*)
+void HDXPanel::changeListenerCallback (ChangeBroadcaster*)
 {
     statusLabel.setText (proc.status, dontSendNotification);
     statusLabel.setColour (Label::textColourId, proc.statusIsError ? HDXLookAndFeel::warn : HDXLookAndFeel::textDim);
@@ -841,7 +852,7 @@ void HDXEditor::changeListenerCallback (ChangeBroadcaster*)
     list.repaint();
 }
 
-void HDXEditor::updateLabels()
+void HDXPanel::updateLabels()
 {
     // Asignaciones visibles en cada pedal
     for (auto& ped : pedals)
@@ -907,7 +918,7 @@ void HDXEditor::updateLabels()
 }
 
 //==============================================================================
-void HDXEditor::setTab (Tab t)
+void HDXPanel::setTab (Tab t)
 {
     tab = t;
     ampsTab.setToggleState (t == Tab::amps, dontSendNotification);
@@ -923,7 +934,7 @@ void HDXEditor::setTab (Tab t)
     updateLabels();
 }
 
-void HDXEditor::loadFeed()
+void HDXPanel::loadFeed()
 {
     feedItems.clear();
     feedNeedsConnect = false;
@@ -947,7 +958,7 @@ void HDXEditor::loadFeed()
                     : feedId == 4 ? Tone3000::Feed::downloaded : Tone3000::Feed::trending;
     const auto kind = feedKindCombo.getSelectedId() == 2 ? Library::Kind::pedal
                     : feedKindCombo.getSelectedId() == 3 ? Library::Kind::cab : Library::Kind::amp;
-    SafePointer<HDXEditor> safe (this);
+    SafePointer<HDXPanel> safe (this);
     proc.tone3000.listFeed (feed, kind, [safe] (bool ok, String err, juce::Array<Tone3000::ToneInfo> items)
     {
         if (safe == nullptr || safe->tab != Tab::explore) return;
@@ -958,7 +969,7 @@ void HDXEditor::loadFeed()
     });
 }
 
-void HDXEditor::refreshList()
+void HDXPanel::refreshList()
 {
     if (tab == Tab::explore) { list.updateContent(); list.repaint(); return; }
     Array<File> all = tab == Tab::presets ? proc.library.listPresets() : proc.library.list (kindOf (tab));
@@ -984,13 +995,13 @@ void HDXEditor::refreshList()
     list.repaint();
 }
 
-int HDXEditor::getNumRows()
+int HDXPanel::getNumRows()
 {
     if (tab == Tab::explore) return feedItems.isEmpty() ? 1 : feedItems.size();
     return shown.isEmpty() ? 1 : shown.size();
 }
 
-void HDXEditor::paintListBoxItem (int row, Graphics& g, int w, int h, bool selected)
+void HDXPanel::paintListBoxItem (int row, Graphics& g, int w, int h, bool selected)
 {
     if (tab == Tab::explore)
     {
@@ -1065,15 +1076,15 @@ void HDXEditor::paintListBoxItem (int row, Graphics& g, int w, int h, bool selec
     }
 }
 
-void HDXEditor::listBoxItemClicked (int row, const MouseEvent& e)
+void HDXPanel::listBoxItemClicked (int row, const MouseEvent& e)
 {
     if (e.mods.isPopupMenu()) showRowMenu (row);
     else activateRow (row);
 }
 
-void HDXEditor::returnKeyPressed (int row) { activateRow (row); }
+void HDXPanel::returnKeyPressed (int row) { activateRow (row); }
 
-void HDXEditor::activateRow (int row)
+void HDXPanel::activateRow (int row)
 {
     if (tab == Tab::explore)
     {
@@ -1081,7 +1092,7 @@ void HDXEditor::activateRow (int row)
         {
             if (feedNeedsConnect)
             {
-                SafePointer<HDXEditor> safe (this);
+                SafePointer<HDXPanel> safe (this);
                 proc.tone3000.connect ([safe] (bool, String msg)
                 {
                     if (safe == nullptr) return;
@@ -1108,7 +1119,7 @@ void HDXEditor::activateRow (int row)
     else proc.applyPreset (p);
 }
 
-void HDXEditor::showRowMenu (int row)
+void HDXPanel::showRowMenu (int row)
 {
     if (tab == Tab::explore) return;
     if (! isPositiveAndBelow (row, shown.size())) return;
@@ -1139,7 +1150,7 @@ void HDXEditor::showRowMenu (int row)
 }
 
 //==============================================================================
-void HDXEditor::askForTone3000Key (std::function<void()> then)
+void HDXPanel::askForTone3000Key (std::function<void()> then)
 {
     if (proc.tone3000.hasKey()) { then(); return; }
 
@@ -1168,14 +1179,14 @@ void HDXEditor::askForTone3000Key (std::function<void()> then)
     }), true);
 }
 
-void HDXEditor::startTone3000()
+void HDXPanel::startTone3000()
 {
     if (tab == Tab::presets || tab == Tab::explore) setTab (Tab::amps);
     const auto kind = kindOf (tab);
     askForTone3000Key ([this, kind] { proc.browseTone3000 (kind, getTopLevelComponent()); updateLabels(); });
 }
 
-void HDXEditor::showTone3000Menu()
+void HDXPanel::showTone3000Menu()
 {
     PopupMenu m;
     m.addSectionHeader (proc.tone3000.isConnected() ? "TONE3000: cuenta conectada" : "TONE3000: sin conectar");
@@ -1194,7 +1205,7 @@ void HDXEditor::showTone3000Menu()
 }
 
 //==============================================================================
-void HDXEditor::savePreset()
+void HDXPanel::savePreset()
 {
     auto p = proc.currentPreset();
     if (p.name.isEmpty())
@@ -1215,7 +1226,7 @@ void HDXEditor::savePreset()
     refreshList();
 }
 
-void HDXEditor::exportPack()
+void HDXPanel::exportPack()
 {
     auto p = proc.currentPreset();
     if (p.name.isEmpty())
@@ -1247,7 +1258,7 @@ void HDXEditor::exportPack()
                           });
 }
 
-void HDXEditor::importPack (const File& f)
+void HDXPanel::importPack (const File& f)
 {
     Preset p;
     auto r = proc.library.importPack (f, p);
@@ -1257,7 +1268,7 @@ void HDXEditor::importPack (const File& f)
     proc.setStatus ("Paquete importado: " + p.name + (p.author.isNotEmpty() ? "  (por " + p.author + ")" : String()));
 }
 
-void HDXEditor::addFiles (const Array<File>& files)
+void HDXPanel::addFiles (const Array<File>& files)
 {
     int added = 0;
     StringArray errors;
@@ -1289,7 +1300,7 @@ void HDXEditor::addFiles (const Array<File>& files)
     else if (added > 1)     proc.setStatus ("Se agregaron " + String (added) + " archivos a la biblioteca.");
 }
 
-bool HDXEditor::isInterestedInFileDrag (const StringArray& files)
+bool HDXPanel::isInterestedInFileDrag (const StringArray& files)
 {
     for (auto& s : files)
     {
@@ -1300,7 +1311,7 @@ bool HDXEditor::isInterestedInFileDrag (const StringArray& files)
     return false;
 }
 
-void HDXEditor::filesDropped (const StringArray& files, int, int)
+void HDXPanel::filesDropped (const StringArray& files, int, int)
 {
     dragOver = false;
     repaint();
@@ -1310,7 +1321,7 @@ void HDXEditor::filesDropped (const StringArray& files, int, int)
 }
 
 //==============================================================================
-void HDXEditor::showSwitches()
+void HDXPanel::showSwitches()
 {
     if (switchesWindow != nullptr) { switchesWindow->toFront (true); return; }
     DialogWindow::LaunchOptions o;
@@ -1324,11 +1335,11 @@ void HDXEditor::showSwitches()
     switchesWindow = o.launchAsync();
 }
 
-void HDXEditor::showWizard()
+void HDXPanel::showWizard()
 {
     if (wizardWindow != nullptr) { wizardWindow->toFront (true); return; }
     DialogWindow::LaunchOptions o;
-    SafePointer<HDXEditor> safe (this);
+    SafePointer<HDXPanel> safe (this);
     o.content.setOwned (new WizardComponent (proc, [safe]
     {
         // Cerrar la ventana después de salir del clic (si no, se borra el botón mientras se usa).
@@ -1348,7 +1359,7 @@ void HDXEditor::showWizard()
     wizardWindow = o.launchAsync();
 }
 
-void HDXEditor::showGuide()
+void HDXPanel::showGuide()
 {
     AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, juce::String (juce::CharPointer_UTF8 ("Gu\303\255a r\303\241pida")),
         juce::String (juce::CharPointer_UTF8 ("1. Conect\303\241 el POD por USB, abr\303\255 HD Extreme y toc\303\241 \"Config. POD\".\n")) +
@@ -1588,4 +1599,90 @@ void FootStrip::mouseDrag (const MouseEvent& e)
     auto r = expR.withTrimmedTop (22.0f).reduced (6.0f);
     const float v = jlimit (0.0f, 1.0f, (r.getBottom() - e.position.y) / r.getHeight());
     proc.setParam (P::volPedal, v * 100.0f);
+}
+
+//==============================================================================
+void HDXPanel::refreshZoomLabel()
+{
+    if (getZoom) zoomButton.setButtonText (String (roundToInt (getZoom() * 100.0f)) + " %");
+}
+
+void HDXPanel::showZoomMenu()
+{
+    if (! onZoom || ! getZoom) return;
+    PopupMenu m;
+    m.addSectionHeader (juce::String (juce::CharPointer_UTF8 ("Tama\303\261o de la ventana")));
+    m.addItem (1, juce::String (juce::CharPointer_UTF8 ("Ajustar a la pantalla")));
+    m.addSeparator();
+    const int cur = roundToInt (getZoom() * 100.0f);
+    for (int pct : { 50, 60, 70, 80, 90, 100, 110, 125, 150 })
+        m.addItem (pct, String (pct) + " %", true, pct == cur);
+    SafePointer<HDXPanel> safe (this);
+    m.showMenuAsync (PopupMenu::Options().withTargetComponent (zoomButton), [safe] (int r)
+    {
+        if (safe == nullptr || r == 0 || ! safe->onZoom) return;
+        safe->onZoom (r == 1 ? HDXEditor::fitScale() : (float) r / 100.0f);
+    });
+}
+
+//==============================================================================
+HDXEditor::HDXEditor (HDXProcessor& p) : AudioProcessorEditor (p), proc (p), panel (p)
+{
+    addAndMakeVisible (panel);
+    panel.getZoom = [this] { return scale; };
+    panel.onZoom  = [this] (float s) { applyScale (s); };
+
+    setResizable (true, true);
+    setResizeLimits (designW / 2, designH / 2, designW * 2, designH * 2);
+    if (auto* c = getConstrainer())
+        c->setFixedAspectRatio ((double) designW / (double) designH);
+
+    // Primera vez (o si la pantalla es mas chica que la ultima vez): que entre entera.
+    float s = proc.getUiScale();
+    const float fit = fitScale();
+    if (s <= 0.0f || s > fit) s = fit;
+    scale = s;
+    setSize (roundToInt (designW * s), roundToInt (designH * s));
+    ready = true;
+}
+
+float HDXEditor::fitScale()
+{
+    if (auto* d = Desktop::getInstance().getDisplays().getPrimaryDisplay())
+    {
+        const auto ua = d->userArea;   // pantalla menos la barra de tareas
+        const float s = jmin ((float) (ua.getWidth() - 24) / (float) designW,
+                              (float) (ua.getHeight() - 72) / (float) designH);   // 72: barra de titulo + Options
+        return jlimit (0.5f, 1.0f, std::floor (s * 100.0f) / 100.0f);
+    }
+    return 1.0f;
+}
+
+void HDXEditor::applyScale (float s)
+{
+    s = jlimit (0.5f, 2.0f, s);
+    setSize (roundToInt (designW * s), roundToInt (designH * s));
+
+    // En la app standalone, que la ventana no quede fuera de la pantalla.
+    if (JUCEApplicationBase::isStandaloneApp())
+    {
+        SafePointer<HDXEditor> safe (this);
+        MessageManager::callAsync ([safe]
+        {
+            if (safe == nullptr) return;
+            if (auto* w = safe->getTopLevelComponent())
+                if (auto* d = Desktop::getInstance().getDisplays().getDisplayForRect (w->getScreenBounds()))
+                    if (! d->userArea.contains (w->getScreenBounds()))
+                        w->setBounds (w->getBounds().constrainedWithin (d->userArea));
+        });
+    }
+}
+
+void HDXEditor::resized()
+{
+    scale = (float) getWidth() / (float) designW;
+    panel.setBounds (0, 0, designW, designH);
+    panel.setTransform (AffineTransform::scale (scale));
+    panel.refreshZoomLabel();
+    if (ready) proc.setUiScale (scale);
 }

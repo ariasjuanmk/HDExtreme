@@ -89,6 +89,8 @@ public:
     double lastTapMs = 0, tapIntervalMs = 0;
 
     bool isWizardDone() const { return globalSettings->getBoolValue ("wizardDone", false); }
+    float getUiScale() const { return (float) globalSettings->getDoubleValue ("uiScale", 0.0); }
+    void setUiScale (float s) { globalSettings->setValue ("uiScale", (double) s); }
     void setWizardDone() { globalSettings->setValue ("wizardDone", true); globalSettings->saveIfNeeded(); }
 
     juce::String presetName, presetAuthor;

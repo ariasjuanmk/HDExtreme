@@ -94,15 +94,20 @@ private:
     std::vector<std::unique_ptr<Knob>> knobs;
 };
 
-class HDXEditor : public juce::AudioProcessorEditor,
+class HDXPanel : public juce::Component,
                    public juce::FileDragAndDropTarget,
                    public juce::ListBoxModel,
                    private juce::ChangeListener,
                    private juce::Timer
 {
 public:
-    explicit HDXEditor (HDXProcessor&);
-    ~HDXEditor() override;
+    explicit HDXPanel (HDXProcessor&);
+    ~HDXPanel() override;
+
+    // Zoom de la interfaz (lo maneja HDXEditor)
+    std::function<void (float)> onZoom;
+    std::function<float()> getZoom;
+    void refreshZoomLabel();
 
     void paint (juce::Graphics&) override;
     void resized() override;
@@ -147,7 +152,8 @@ private:
     // Encabezado
     juce::Label titleLabel, deviceLabel;
     juce::TextButton audioButton { "Audio..." }, recommendedButton { "Config. POD" },
-                     switchesButton { "Switches / MIDI..." }, helpButton { "?" };
+                     switchesButton { "Switches / MIDI..." }, helpButton { "?" }, zoomButton { "100 %" };
+    void showZoomMenu();
     juce::ComboBox inputCombo;
 
     // Biblioteca
@@ -207,5 +213,25 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     juce::Component::SafePointer<juce::DialogWindow> switchesWindow, wizardWindow;
 
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HDXPanel)
+};
+
+// Ventana del plugin: contiene el panel disenado a 1260x860 y lo escala para que entre en cualquier pantalla.
+class HDXEditor : public juce::AudioProcessorEditor
+{
+public:
+    static constexpr int designW = 1260, designH = 860;
+    explicit HDXEditor (HDXProcessor&);
+    void paint (juce::Graphics& g) override { g.fillAll (juce::Colour (0xff1b1816)); }
+    void resized() override;
+    void applyScale (float s);
+    float getScale() const { return scale; }
+    static float fitScale();
+
+private:
+    HDXProcessor& proc;
+    HDXPanel panel;
+    float scale = 1.0f;
+    bool ready = false;
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HDXEditor)
 };
