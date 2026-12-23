@@ -23,7 +23,7 @@ static T3KRef refFromVar (const juce::var& v)
 juce::String Credit::describe() const
 {
     if (! isValid()) return {};
-    const juce::String dot (juce::CharPointer_UTF8 ("  \xc2\xb7  "));
+    const juce::String dot (juce::CharPointer_UTF8 ("  \302\267  "));
     juce::StringArray parts;
     if (creator.isNotEmpty()) parts.add ("por " + creator);
     if (license.isNotEmpty()) parts.add (license.toUpperCase());

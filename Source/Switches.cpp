@@ -13,7 +13,7 @@ juce::String SwitchAction::label() const
         case tapTempo:    return u8 ("Tap tempo del delay");
         case bankUp:      return u8 ("Banco siguiente");
         case bankDown:    return u8 ("Banco anterior");
-        case expression:  return u8 ("Pedal de expresi\xc3\xb3n (") + juce::String::fromUTF8 (P::info (param).label) + ")";
+        case expression:  return u8 ("Pedal de expresi\303\263n (") + juce::String::fromUTF8 (P::info (param).label) + ")";
     }
     return {};
 }

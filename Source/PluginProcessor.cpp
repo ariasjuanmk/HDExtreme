@@ -303,8 +303,8 @@ void HDXProcessor::downloadTone3000 (int toneId, Library::Kind kind)
 
 void HDXProcessor::browseTone3000 (Library::Kind kind, Component* centreOn)
 {
-    setStatus (Tone3000::canShowInsideApp() ? String (CharPointer_UTF8 ("Abriendo TONE3000: eleg\xc3\xad un tono y se baja solo."))
-                                            : String (CharPointer_UTF8 ("Abriendo TONE3000 en tu navegador: eleg\xc3\xad un tono y volv\xc3\xa9 a HD Extreme.")));
+    setStatus (Tone3000::canShowInsideApp() ? String (CharPointer_UTF8 ("Abriendo TONE3000: eleg\303\255 un tono y se baja solo."))
+                                            : String (CharPointer_UTF8 ("Abriendo TONE3000 en tu navegador: eleg\303\255 un tono y volv\303\251 a HD Extreme.")));
     auto aliveFlag = alive;
     tone3000.browse (kind, [this, aliveFlag] (Tone3000::Outcome o)
     {
@@ -449,7 +449,7 @@ void HDXProcessor::loadPresetAtSlot (int slot)
     auto f = library.findPresetAtSlot (slot);
     if (! f.existsAsFile())
     {
-        setStatus (SwitchMap::slotName (slot) + String::fromUTF8 (": no hay ning\xc3\xban preset guardado en esa ubicaci\xc3\xb3n."), true);
+        setStatus (SwitchMap::slotName (slot) + String::fromUTF8 (": no hay ning\303\272n preset guardado en esa ubicaci\303\263n."), true);
         return;
     }
     Preset p;
@@ -468,7 +468,7 @@ void HDXProcessor::stepPreset (int delta)
         const int s = ((currentSlot < 0 ? (delta > 0 ? -1 : 0) : currentSlot) + delta * i + 128 * 4) % 128;
         if (library.findPresetAtSlot (s).existsAsFile()) { loadPresetAtSlot (s); return; }
     }
-    setStatus (String::fromUTF8 ("Todav\xc3\xada no guardaste presets en ubicaciones (1A, 1B...)."), true);
+    setStatus (String::fromUTF8 ("Todav\303\255a no guardaste presets en ubicaciones (1A, 1B...)."), true);
 }
 
 void HDXProcessor::stepBank (int delta)

@@ -87,7 +87,7 @@ WizardComponent::WizardComponent (HDXProcessor& p, std::function<void()> finish)
     inputCombo.setSelectedId (proc.inputMode.load() + 1, dontSendNotification);
     inputCombo.onChange = [this] { proc.inputMode = inputCombo.getSelectedId() - 1; proc.saveSwitches(); };
     deviceLabel.setFont (FontOptions (14.0f, Font::bold));
-    meterHint.setText (t ("Toc\xc3\xa1 la guitarra: esta barra se tiene que mover."), dontSendNotification);
+    meterHint.setText (t ("Toc\303\241 la guitarra: esta barra se tiene que mover."), dontSendNotification);
     meterHint.setColour (Label::textColourId, HDXLookAndFeel::textDim);
     for (auto* c : std::initializer_list<Component*> { &autoAudioButton, &audioDialogButton, &inputCombo, &deviceLabel, &meterHint, &meter })
         addChildComponent (c);
@@ -131,7 +131,7 @@ WizardComponent::WizardComponent (HDXProcessor& p, std::function<void()> finish)
     addRow (t ("Switch C (FX2)"), SwitchAction::togglePedal, proc.footParam[2]);
     addRow (t ("Switch D (FX3)"), SwitchAction::togglePedal, proc.footParam[3]);
     addRow (t ("TAP"), SwitchAction::tapTempo, -1);
-    addRow (t ("Pedal de expresi\xc3\xb3n"), SwitchAction::expression, P::volPedal);
+    addRow (t ("Pedal de expresi\303\263n"), SwitchAction::expression, P::volPedal);
 
     pcToggle.setToggleState (proc.switches.programChangeLoadsPresets, dontSendNotification);
     pcToggle.onClick = [this] { proc.switches.programChangeLoadsPresets = pcToggle.getToggleState(); proc.saveSwitches(); };
@@ -195,16 +195,16 @@ void WizardComponent::showPage (int newPage)
                              "2. Preparar el POD para que mande la guitarra limpia.\n"
                              "3. Que los switches A, B, C, D, TAP, los bancos y el pedal funcionen como en el POD.\n"
                              "4. Elegir la salida: auriculares o consola (sonidista).\n\n"
-                             "Queda guardado para siempre. Si m\xc3\xa1s adelante quer\xc3\xa9s cambiar algo, toc\xc3\xa1 \"Asistente...\" arriba.\n\n"
-                             "Antes de seguir: conect\xc3\xa1 el POD a la PC por USB y prendelo."), dontSendNotification);
+                             "Queda guardado para siempre. Si m\303\241s adelante quer\303\251s cambiar algo, toc\303\241 \"Asistente...\" arriba.\n\n"
+                             "Antes de seguir: conect\303\241 el POD a la PC por USB y prendelo."), dontSendNotification);
             break;
 
         case 1:
             title.setText (t ("1. Audio"), dontSendNotification);
             if (standalone)
             {
-                body.setText (t ("Toc\xc3\xa1 el bot\xc3\xb3n: busca el driver ASIO del POD y lo deja en 48 kHz y 128 muestras (latencia baja).\n"
-                                 "Si no aparece el POD, instal\xc3\xa1 el driver de line6.com, reinici\xc3\xa1 y volv\xc3\xa9 a probar."),
+                body.setText (t ("Toc\303\241 el bot\303\263n: busca el driver ASIO del POD y lo deja en 48 kHz y 128 muestras (latencia baja).\n"
+                                 "Si no aparece el POD, instal\303\241 el driver de line6.com, reinici\303\241 y volv\303\251 a probar."),
                               dontSendNotification);
                 for (auto* c : std::initializer_list<Component*> { &autoAudioButton, &audioDialogButton, &inputCombo, &deviceLabel, &meterHint, &meter })
                     c->setVisible (true);
@@ -214,29 +214,29 @@ void WizardComponent::showPage (int newPage)
                #endif
             }
             else
-                body.setText (t ("Est\xc3\xa1s usando HD Extreme como plugin: el audio lo maneja tu DAW (Reaper, Cubase...). "
-                                 "En el DAW eleg\xc3\xad el driver ASIO del POD, 48 kHz y buffer 128. Segu\xc3\xad al paso siguiente."),
+                body.setText (t ("Est\303\241s usando HD Extreme como plugin: el audio lo maneja tu DAW (Reaper, Cubase...). "
+                                 "En el DAW eleg\303\255 el driver ASIO del POD, 48 kHz y buffer 128. Segu\303\255 al paso siguiente."),
                               dontSendNotification);
             break;
 
         case 2:
             title.setText (t ("2. Preparar el POD"), dontSendNotification);
             body.setText (t ("El POD le manda a la PC el sonido de SU preset. Para que HD Extreme reciba la guitarra limpia:\n\n"
-                             "\xe2\x80\xa2 USB Monitor al m\xc3\xadnimo: en el POD entr\xc3\xa1 a SETUP y baj\xc3\xa1 \"USB Monitor Level\" "
-                             "(si no, escuch\xc3\xa1s la guitarra limpia mezclada).\n\n"
-                             "\xe2\x80\xa2 Presets limpios: con HD Edit, arm\xc3\xa1 un preset con AMP, FX1, FX2 y FX3 apagados y copialo en "
-                             "los bancos que vayas a usar. As\xc3\xad, aunque cambies de banco o de preset en el POD, la se\xc3\xb1al sigue limpia.\n\n"
-                             "\xe2\x80\xa2 Para el modo PEDAL: en esos presets dej\xc3\xa1 los efectos del POD sin efecto audible "
-                             "(delay y reverb con la mezcla en 0, modulaci\xc3\xb3n con profundidad 0). Al pisar A-D el POD los prende, "
+                             "\342\200\242 USB Monitor al m\303\255nimo: en el POD entr\303\241 a SETUP y baj\303\241 \"USB Monitor Level\" "
+                             "(si no, escuch\303\241s la guitarra limpia mezclada).\n\n"
+                             "\342\200\242 Presets limpios: con HD Edit, arm\303\241 un preset con AMP, FX1, FX2 y FX3 apagados y copialo en "
+                             "los bancos que vayas a usar. As\303\255, aunque cambies de banco o de preset en el POD, la se\303\261al sigue limpia.\n\n"
+                             "\342\200\242 Para el modo PEDAL: en esos presets dej\303\241 los efectos del POD sin efecto audible "
+                             "(delay y reverb con la mezcla en 0, modulaci\303\263n con profundidad 0). Al pisar A-D el POD los prende, "
                              "pero no cambian el sonido: el que cambia es HD Extreme.\n\n"
-                             "\xe2\x80\xa2 Si vas a ir a la consola: atr\xc3\xa1s del POD pon\xc3\xa9 OUTPUT MODE en LINE y us\xc3\xa1 la salida XLR."),
+                             "\342\200\242 Si vas a ir a la consola: atr\303\241s del POD pon\303\251 OUTPUT MODE en LINE y us\303\241 la salida XLR."),
                           dontSendNotification);
             break;
 
         case 3:
             title.setText (t ("3. Switches del POD"), dontSendNotification);
-            body.setText (t ("Pon\xc3\xa9 el POD en modo PEDAL (apret\xc3\xa1 MODE hasta que la luz quede amarilla). "
-                             "En cada fila eleg\xc3\xad qu\xc3\xa9 prende ese switch, toc\xc3\xa1 \"Pisar ahora\" y pis\xc3\xa1 el switch del POD. "
+            body.setText (t ("Pon\303\251 el POD en modo PEDAL (apret\303\241 MODE hasta que la luz quede amarilla). "
+                             "En cada fila eleg\303\255 qu\303\251 prende ese switch, toc\303\241 \"Pisar ahora\" y pis\303\241 el switch del POD. "
                              "Para el pedal, movelo de punta a punta. Lo que no configures sigue funcionando con el teclado."),
                           dontSendNotification);
             for (auto& r : rows)
@@ -249,9 +249,9 @@ void WizardComponent::showPage (int newPage)
         case 4:
             title.setText (t ("4. Salida"), dontSendNotification);
             body.setText (t ("El sonido procesado sale por las salidas del POD (y por sus auriculares).\n\n"
-                             "Para el sonidista: us\xc3\xa1 la salida balanceada XLR LEFT de atr\xc3\xa1s del POD directo a la consola (no hace falta caja directa), "
-                             "con el selector OUTPUT MODE en LINE. Para un ampli de guitarra, us\xc3\xa1 la salida de 1/4\" L/MONO con el selector en AMP.\n\n"
-                             "Eleg\xc3\xad \"Consola\": suma izquierda y derecha y activa el limitador para que no sature.\n\n"
+                             "Para el sonidista: us\303\241 la salida balanceada XLR LEFT de atr\303\241s del POD directo a la consola (no hace falta caja directa), "
+                             "con el selector OUTPUT MODE en LINE. Para un ampli de guitarra, us\303\241 la salida de 1/4\" L/MONO con el selector en AMP.\n\n"
+                             "Eleg\303\255 \"Consola\": suma izquierda y derecha y activa el limitador para que no sature.\n\n"
                              "El volumen final ajustalo con la perilla Salida de HD Extreme y el MASTER del POD."),
                           dontSendNotification);
             for (auto* c : std::initializer_list<Component*> { &outStereo, &outConsole, &limiter })
@@ -259,14 +259,14 @@ void WizardComponent::showPage (int newPage)
             break;
 
         case 5:
-            title.setText (t ("\xc2\xa1Listo!"), dontSendNotification);
-            body.setText (t ("La configuraci\xc3\xb3n qued\xc3\xb3 guardada.\n\n"
-                             "C\xc3\xb3mo funciona ahora, igual que tu HD300:\n"
-                             "\xe2\x80\xa2 Modo PRESET (luz verde): A-D y los bancos (A+B / B+C) cargan el preset de HD Extreme "
-                             "guardado en la misma ubicaci\xc3\xb3n. Al guardar un preset, eleg\xc3\xad \"Guardar en 1A\", \"1B\", etc.\n"
-                             "\xe2\x80\xa2 Modo PEDAL (luz amarilla): A-D prenden y apagan los pedales que elegiste.\n"
-                             "\xe2\x80\xa2 TAP marca el tiempo del delay y el pedal controla el volumen.\n\n"
-                             "Siguiente paso: busc\xc3\xa1 un ampli y una caja en TONE3000 y guard\xc3\xa1 tu primer preset en 1A."),
+            title.setText (t ("\302\241Listo!"), dontSendNotification);
+            body.setText (t ("La configuraci\303\263n qued\303\263 guardada.\n\n"
+                             "C\303\263mo funciona ahora, igual que tu HD300:\n"
+                             "\342\200\242 Modo PRESET (luz verde): A-D y los bancos (A+B / B+C) cargan el preset de HD Extreme "
+                             "guardado en la misma ubicaci\303\263n. Al guardar un preset, eleg\303\255 \"Guardar en 1A\", \"1B\", etc.\n"
+                             "\342\200\242 Modo PEDAL (luz amarilla): A-D prenden y apagan los pedales que elegiste.\n"
+                             "\342\200\242 TAP marca el tiempo del delay y el pedal controla el volumen.\n\n"
+                             "Siguiente paso: busc\303\241 un ampli y una caja en TONE3000 y guard\303\241 tu primer preset en 1A."),
                           dontSendNotification);
             break;
     }
@@ -378,8 +378,8 @@ void WizardComponent::refreshSwitchRows()
         const bool learning = learningRow == i;
         const bool fromPod = b.isSet() && b.source != SwitchBinding::key;
         r.learn.setButtonText (learning ? "Cancelar" : (fromPod ? "Volver a pisar" : "Pisar ahora"));
-        r.status.setText (learning ? t ("Esperando... pis\xc3\xa1 el switch del POD") :
-                          fromPod  ? t ("\xe2\x9c\x93 ") + b.describe()
+        r.status.setText (learning ? t ("Esperando... pis\303\241 el switch del POD") :
+                          fromPod  ? t ("\342\234\223 ") + b.describe()
                                    : t ("Sin asignar (sigue andando: ") + b.describe() + ")", dontSendNotification);
         r.status.setColour (Label::textColourId, learning ? HDXLookAndFeel::accent : fromPod ? HDXLookAndFeel::good : HDXLookAndFeel::textDim);
     }

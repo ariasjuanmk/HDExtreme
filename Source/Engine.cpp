@@ -352,7 +352,7 @@ juce::Result Engine::loadModel (ModelSlot& slot, const juce::File& file, bool no
         return juce::Result::fail ("No pude abrir el modelo (" + juce::String (e.what()) + ")");
     }
     if (newModel == nullptr)
-        return juce::Result::fail (juce::String (juce::CharPointer_UTF8 ("El archivo no es un modelo NAM v\xc3\xa1lido.")));
+        return juce::Result::fail (juce::String (juce::CharPointer_UTF8 ("El archivo no es un modelo NAM v\303\241lido.")));
 
     const double expected = newModel->GetExpectedSampleRate();
     float gain = 1.0f;
@@ -438,8 +438,8 @@ juce::String Engine::getAmpWarning() const
         }
         if (hasModel && std::abs (expected - sampleRate) > 1.0)
             return juce::String (slot == &amp ? "Este ampli" : "Este pedal") + " fue hecho a " + juce::String (expected / 1000.0, 1)
-                 + juce::String (juce::CharPointer_UTF8 (" kHz y tu placa est\xc3\xa1 a "))
-                 + juce::String (sampleRate / 1000.0, 1) + juce::String (juce::CharPointer_UTF8 (" kHz: va a sonar raro. Cambi\xc3\xa1 la frecuencia en Audio a "))
+                 + juce::String (juce::CharPointer_UTF8 (" kHz y tu placa est\303\241 a "))
+                 + juce::String (sampleRate / 1000.0, 1) + juce::String (juce::CharPointer_UTF8 (" kHz: va a sonar raro. Cambi\303\241 la frecuencia en Audio a "))
                  + juce::String ((int) expected) + ".";
     }
     return {};
