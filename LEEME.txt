@@ -17,7 +17,13 @@ INICIO RÁPIDO
      (IRs) y, si querés, en "Pedales" (capturas de pedales reales).
      También podés arrastrar tus propios .nam y .wav a la ventana.
   5. Elegí ampli y caja de la lista. Subí "Entrada" hasta que suene con fuerza.
-  6. Guardá el preset. En "Switches / MIDI..." asigná los switches del POD o teclas.
+  6. La primera vez se abre un asistente que configura el audio, los switches del
+     POD (A, B, C, D, TAP, bancos y pedal) y la salida. Queda guardado.
+  7. Guardá tus presets en ubicaciones como en el POD (1A, 1B... 32D).
+
+SALIDA A CONSOLA (SONIDISTA)
+  Usá la salida balanceada XLR LEFT de atrás del POD, con OUTPUT MODE en LINE,
+  y en HD Extreme activá "Mono (para consola)" y el limitador.
 
 ATAJOS DE TECLADO
   1-9 = prender/apagar pedales   Flechas = preset anterior/siguiente   T = tap tempo

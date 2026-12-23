@@ -18,7 +18,8 @@ namespace P
         compOn, compThresh, compRatio, compMakeup,
         delayOn, delayMs, delayFb, delayMix, delayTone,
         revOn, revSize, revDamp, revMix,
-        outputDb,
+        volPedal,
+        outputDb, outMono, limiterOn,
         count
     };
 
@@ -60,12 +61,18 @@ namespace P
             { "revSize",    "Tama\303\261o",      0, 100,   50,   " %",  false },
             { "revDamp",    "Opacidad",    0, 100,   50,   " %",  false },
             { "revMix",     "Mezcla",      0, 100,   20,   " %",  false },
+            { "volPedal",   "Pedal de volumen", 0, 100, 100, " %", false },
             { "outputDb",   "Salida",    -40,  12,    0,   " dB", false },
+            { "outMono",    "Salida mono", 0,   1,    0,   "",    true  },
+            { "limiterOn",  "Limitador",   0,   1,    1,   "",    true  },
         }};
         return t;
     }
 
     inline const Info& info (int i) { return table()[(size_t) i]; }
+
+    // Ajustes del equipo (no del sonido): no cambian al cargar un preset.
+    inline bool isGlobal (int i) { return i == outMono || i == limiterOn || i == volPedal; }
 }
 
 // Valores actuales. La interfaz escribe, el audio lee.

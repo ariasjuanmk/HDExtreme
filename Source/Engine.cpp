@@ -80,6 +80,9 @@ void Engine::prepare (double newRate, int newMaxBlock)
     inGain.reset (sampleRate, 0.02);
     outGain.reset (sampleRate, 0.02);
     boostGain.reset (sampleRate, 0.02);
+    volPedalGain.reset (sampleRate, 0.03);
+    volPedalGain.setCurrentAndTargetValue (std::pow (params.get (P::volPedal) / 100.0f, 2.0f));
+    limGain = 1.0f;
     inGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (params.get (P::inputDb)));
     outGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (params.get (P::outputDb)));
     boostGain.setCurrentAndTargetValue (params.on (P::boostOn) ? juce::Decibels::decibelsToGain (params.get (P::boostDb)) : 1.0f);
@@ -232,6 +235,14 @@ void Engine::process (float* x, float* right, int numSamples) noexcept
     else
         compReductionDb.store (0.0f, std::memory_order_relaxed);
 
+    // 7b) Pedal de volumen (antes del delay: las repeticiones siguen sonando al bajarlo)
+    {
+        volPedalGain.setTargetValue (std::pow (params.get (P::volPedal) / 100.0f, 2.0f));
+        if (volPedalGain.isSmoothing() || volPedalGain.getTargetValue() < 0.9999f)
+            for (int i = 0; i < numSamples; ++i)
+                x[i] *= volPedalGain.getNextValue();
+    }
+
     // 8) Delay (las repeticiones siguen sonando al apagarlo)
     {
         const bool on = params.on (P::delayOn);
@@ -284,14 +295,26 @@ void Engine::process (float* x, float* right, int numSamples) noexcept
         }
     }
 
-    // 10) Salida con protección
+    // 10) Salida: volumen, mono/estéreo y limitador (pensado para mandar directo a la consola)
+    const bool mono = params.on (P::outMono);
+    const bool limit = params.on (P::limiterOn);
+    const float ceiling = 0.891f;                                   // -1 dBFS
+    const float limRelease = coef (0.080, sr);
     float peak = 0.0f;
     for (int i = 0; i < numSamples; ++i)
     {
         const float g = outGain.getNextValue();
         float l = x[i] * g, r = right[i] * g;
+        if (mono) { const float m = 0.5f * (l + r); l = r = m; }
         if (! std::isfinite (l)) l = 0.0f;
         if (! std::isfinite (r)) r = 0.0f;
+        if (limit)
+        {
+            const float p = std::max (std::abs (l), std::abs (r));
+            const float target = p > ceiling ? ceiling / p : 1.0f;
+            limGain = std::min (target, limGain + (1.0f - limGain) * limRelease); // ataque instantáneo, liberación suave
+            l *= limGain; r *= limGain;
+        }
         x[i] = juce::jlimit (-1.5f, 1.5f, l);
         right[i] = juce::jlimit (-1.5f, 1.5f, r);
         peak = std::max (peak, std::max (std::abs (x[i]), std::abs (right[i])));

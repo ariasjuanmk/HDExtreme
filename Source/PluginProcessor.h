@@ -53,7 +53,8 @@ public:
     void loadFile (Library::Kind, const juce::File&);
 
     // TONE3000
-    void browseTone3000 (Library::Kind);
+    void browseTone3000 (Library::Kind, juce::Component* centreOn = nullptr);
+    void downloadTone3000 (int toneId, Library::Kind);
     struct MissingT3K { Library::Kind kind; T3KRef ref; };
     std::vector<MissingT3K> missingT3K;   // tonos que pide el último preset y no están
     Preset missingFor;                    // ese preset
@@ -67,8 +68,11 @@ public:
     void applyPreset (const Preset&);
     Preset currentPreset() const;
     void loadPresetByIndex (int index);   // índice en la lista ordenada de presets
+    void loadPresetAtSlot (int slot);     // ubicación tipo POD: 0 = 1A ... 127 = 32D
     void stepPreset (int delta);
+    void stepBank (int delta);
     int  getCurrentPresetIndex() const;
+    int  currentSlot = -1;                // ubicación del preset cargado (o la última pedida)
 
     void setParam (int id, float value);  // avisa al host (automatización)
     void togglePedal (int id);
@@ -76,6 +80,16 @@ public:
 
     void handleKey (int keyCode);         // atajos de teclado (pedaleras que emulan teclado)
     void saveSwitches();
+    // Lógica de la fila de switches del HD300
+    std::array<int, 4> footParam { P::pedalOn, P::boostOn, P::delayOn, P::revOn };  // qué prende A-D en modo Pedal
+    std::atomic<int> podMode { 0 };      // 0 = Preset (luz verde), 1 = Pedal (luz amarilla)
+    void pressFootswitch (int letter);   // A-D, igual que pisar el POD
+    void toggleMode() { podMode = podMode.load() == 0 ? 1 : 0; sendChangeMessage(); }
+    void setFootParam (int letter, int param);
+    double lastTapMs = 0, tapIntervalMs = 0;
+
+    bool isWizardDone() const { return globalSettings->getBoolValue ("wizardDone", false); }
+    void setWizardDone() { globalSettings->setValue ("wizardDone", true); globalSettings->saveIfNeeded(); }
 
     juce::String presetName, presetAuthor;
     std::atomic<int> inputMode { 2 };     // 0 = canal 1, 1 = canal 2, 2 = 1+2
@@ -90,7 +104,6 @@ public:
 
 private:
     void timerCallback() override;
-    void runAction (int entryIndex);
     void handleSwitchResult (const SwitchMap::Result&);
 
     std::unique_ptr<juce::PropertiesFile> globalSettings;
@@ -101,7 +114,7 @@ private:
     std::atomic<int> loadCounter { 0 };
 
     // MIDI del hilo de audio -> hilo de mensajes, sin bloqueos.
-    struct RawMidi { juce::uint8 bytes[3]; int size; };
+    struct RawMidi { juce::uint8 bytes[64]; int size; };   // incluye SysEx cortos (los del POD)
     juce::AbstractFifo midiFifo { 256 };
     std::array<RawMidi, 256> midiQueue;
 

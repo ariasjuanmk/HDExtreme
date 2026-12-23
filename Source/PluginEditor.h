@@ -32,6 +32,41 @@ public:
     void paintButton (juce::Graphics&, bool over, bool down) override;
 };
 
+// Pantalla como la del POD: display rojo de banco ("06C") + pantalla azul con el preset.
+class PodDisplay : public juce::Component
+{
+public:
+    void set (const juce::String& slot, const juce::String& line1, const juce::String& line2)
+    {
+        if (slot == s && line1 == l1 && line2 == l2) return;
+        s = slot; l1 = line1; l2 = line2; repaint();
+    }
+    void paint (juce::Graphics&) override;
+private:
+    juce::String s, l1, l2;
+};
+
+class HDXProcessor;
+
+// Fila de switches como el POD HD300: TAP, MODE, A/AMP, B/FX1, C/FX2, D/FX3, flechas de banco y pedal.
+class FootStrip : public juce::Component, private juce::Timer
+{
+public:
+    explicit FootStrip (HDXProcessor& p) : proc (p) { startTimerHz (20); }
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+private:
+    void timerCallback() override;
+    juce::String names[4];
+    int nameBank = -1, tick = 0;
+    void drawSwitch (juce::Graphics&, juce::Rectangle<float> r, bool down);
+    HDXProcessor& proc;
+    juce::Rectangle<float> tapR, modeR, footR[4], upR, downR, expR;
+    int pressed = -1;
+};
+
 using SliderAttachment = juce::AudioProcessorValueTreeState::SliderAttachment;
 using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
 
@@ -85,7 +120,7 @@ public:
     void returnKeyPressed (int row) override;
 
 private:
-    enum class Tab { amps, pedals, cabs, presets };
+    enum class Tab { amps, pedals, cabs, presets, explore };
     static Library::Kind kindOf (Tab t) { return t == Tab::pedals ? Library::Kind::pedal : t == Tab::cabs ? Library::Kind::cab : Library::Kind::amp; }
     juce::File dirOf (Tab t) const { return t == Tab::presets ? proc.library.getPresetsDir() : proc.library.getDir (kindOf (t)); }
     void startTone3000();
@@ -117,13 +152,19 @@ private:
 
     // Biblioteca
     Tab tab = Tab::amps;
-    juce::TextButton ampsTab { "Amplis" }, pedalsTab { "Pedales" }, cabsTab { "Cajas" }, presetsTab { "Presets" };
+    juce::TextButton ampsTab { "Amplis" }, pedalsTab { "Pedales" }, cabsTab { "Cajas" }, presetsTab { "Presets" }, exploreTab { "Explorar" };
+    juce::ComboBox feedCombo, feedKindCombo;
+    juce::Array<Tone3000::ToneInfo> feedItems;
+    juce::String feedMessage;
+    bool feedNeedsConnect = false;
+    void loadFeed();
     juce::TextButton t3kButton { "Buscar en TONE3000" }, t3kMenuButton { "..." };
     juce::HyperlinkButton poweredBy { "Powered by TONE3000", juce::URL ("https://www.tone3000.com") };
     int lastLibraryVersion = 0, lastMissingPrompt = 0;
     juce::TextEditor searchBox;
     juce::ListBox list { "biblioteca", this };
     juce::Array<juce::File> shown;
+    juce::Array<int> shownSlots;
     juce::TextButton addButton { "Agregar archivos..." }, folderButton { "Abrir carpeta" },
                      importButton { "Importar paquete..." }, refreshButton { "Actualizar" };
 
@@ -147,12 +188,24 @@ private:
     juce::Label presetTitle;
     juce::TextEditor presetName, presetAuthor;
     juce::TextButton saveButton { "Guardar preset" }, exportButton { "Exportar para compartir..." },
-                     prevButton { "<" }, nextButton { ">" };
+                     prevButton { "<" }, nextButton { ">" }, bankDownButton { "Banco -" }, bankUpButton { "Banco +" };
+    PodDisplay podDisplay;
+    std::unique_ptr<FootStrip> footStrip;
+    juce::ComboBox slotCombo;           // ubicación donde guardar
+    // Salida (para consola / sonidista)
+    juce::Label outTitle;
+    juce::ToggleButton monoButton { "Mono (para consola)" }, limiterButton { "Limitador (-1 dB)" };
+    std::unique_ptr<ButtonAttachment> monoAtt, limiterAtt;
+    juce::Slider volPedalSlider;
+    juce::Label volPedalLabel;
+    std::unique_ptr<SliderAttachment> volPedalAtt;
+    juce::TextButton wizardButton { "Asistente..." };
+    void showWizard();
 
     juce::Label statusLabel;
     bool dragOver = false;
     std::unique_ptr<juce::FileChooser> chooser;
-    juce::Component::SafePointer<juce::DialogWindow> switchesWindow;
+    juce::Component::SafePointer<juce::DialogWindow> switchesWindow, wizardWindow;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HDXEditor)
 };

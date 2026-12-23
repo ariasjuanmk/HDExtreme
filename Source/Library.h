@@ -29,6 +29,7 @@ struct Preset
     juce::String ampFile, pedalFile, irFile;   // solo nombres de archivo (se buscan en la biblioteca)
     T3KRef ampRef, pedalRef, irRef;            // si vienen de TONE3000
     std::array<float, P::count> values;        // todas las perillas y pedales
+    int slot = -1;                             // ubicación como en el POD HD300: 0 = 1A ... 127 = 32D
 
     Preset() { for (int i = 0; i < P::count; ++i) values[(size_t) i] = P::info (i).def; }
     float& operator[] (int i) { return values[(size_t) i]; }
@@ -75,7 +76,9 @@ public:
     juce::File findPedal (const juce::String& n) const { return find (Kind::pedal, n); }
     juce::File findIR (const juce::String& n) const    { return find (Kind::cab, n); }
 
-    juce::Result savePreset (const Preset& p, juce::File& written);
+    juce::Result savePreset (const Preset& p, juce::File& written, juce::String* displaced = nullptr);
+    juce::File findPresetAtSlot (int slot) const;
+    int nextFreeSlot (int from = 0) const;
     juce::Result loadPreset (const juce::File& f, Preset& out) const;
 
     // Paquete para compartir (.hdextreme = zip con el preset y los archivos propios).

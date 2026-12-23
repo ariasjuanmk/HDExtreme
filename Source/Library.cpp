@@ -42,6 +42,7 @@ juce::var Preset::toVar() const
     o->setProperty ("amp", ampFile);
     o->setProperty ("pedal", pedalFile);
     o->setProperty ("ir", irFile);
+    o->setProperty ("slot", slot);
 
     auto* t3k = new juce::DynamicObject();
     if (ampRef.isSet())   t3k->setProperty ("amp", refToVar (ampRef));
@@ -67,6 +68,7 @@ Preset Preset::fromVar (const juce::var& v)
     p.pedalFile = juce::File::createLegalFileName (v["pedal"].toString());
     p.irFile    = juce::File::createLegalFileName (v["ir"].toString());
 
+    p.slot = juce::jlimit (-1, 127, (int) v.getProperty ("slot", -1));
     const auto& t3k = v["tone3000"];
     p.ampRef   = refFromVar (t3k["amp"]);
     p.pedalRef = refFromVar (t3k["pedal"]);
@@ -136,18 +138,49 @@ juce::Array<juce::File> Library::list (Kind k) const
     return listIn (getDir (k), k == Kind::cab ? "*.wav" : "*.nam");
 }
 
+static int slotOfFile (const juce::File& f)
+{
+    auto v = juce::JSON::parse (f.loadFileAsString());
+    return v.isObject() ? juce::jlimit (-1, 127, (int) v.getProperty ("slot", -1)) : -1;
+}
+
 juce::Array<juce::File> Library::listPresets() const
 {
     auto files = getPresetsDir().findChildFiles (juce::File::findFiles, true, "*.hdxpreset");
-    struct ByName
+    // Orden como en el POD: 1A, 1B, ... y al final los que no tienen ubicación.
+    std::vector<std::pair<int, juce::File>> withSlot;
+    for (auto& f : files) withSlot.push_back ({ slotOfFile (f), f });
+    std::sort (withSlot.begin(), withSlot.end(), [] (const auto& a, const auto& b)
     {
-        static int compareElements (const juce::File& a, const juce::File& b)
-        {
-            return a.getFileNameWithoutExtension().compareNatural (b.getFileNameWithoutExtension());
-        }
-    } cmp;
-    files.sort (cmp);
-    return files;
+        const int sa = a.first < 0 ? 1000 : a.first, sb = b.first < 0 ? 1000 : b.first;
+        if (sa != sb) return sa < sb;
+        return a.second.getFileNameWithoutExtension().compareNatural (b.second.getFileNameWithoutExtension()) < 0;
+    });
+    juce::Array<juce::File> out;
+    for (auto& p : withSlot) out.add (p.second);
+    return out;
+}
+
+juce::File Library::findPresetAtSlot (int slot) const
+{
+    if (slot < 0) return {};
+    for (auto& f : getPresetsDir().findChildFiles (juce::File::findFiles, true, "*.hdxpreset"))
+        if (slotOfFile (f) == slot)
+            return f;
+    return {};
+}
+
+int Library::nextFreeSlot (int from) const
+{
+    std::array<bool, 128> used {};
+    for (auto& f : getPresetsDir().findChildFiles (juce::File::findFiles, true, "*.hdxpreset"))
+    {
+        const int s = slotOfFile (f);
+        if (s >= 0) used[(size_t) s] = true;
+    }
+    for (int i = 0; i < 128; ++i)
+        if (! used[(size_t) ((from + i) % 128)]) return (from + i) % 128;
+    return -1;
 }
 
 juce::File Library::findIn (const juce::File& dir, const juce::String& fileName) const
@@ -198,9 +231,22 @@ juce::Result Library::addFile (const juce::File& source, juce::File& copied, Kin
                                + juce::String (juce::CharPointer_UTF8 (": solo se aceptan .nam (amplis y pedales), .wav (cajas) y .hdxpreset")));
 }
 
-juce::Result Library::savePreset (const Preset& p, juce::File& written)
+juce::Result Library::savePreset (const Preset& p, juce::File& written, juce::String* displaced)
 {
     auto f = getPresetsDir().getChildFile (safeFileName (p.name) + ".hdxpreset");
+    // Una ubicación (1A...32D) tiene un solo preset: el que estaba ahí queda sin ubicación.
+    if (p.slot >= 0)
+        for (auto& other : getPresetsDir().findChildFiles (juce::File::findFiles, true, "*.hdxpreset"))
+            if (other != f && slotOfFile (other) == p.slot)
+            {
+                Preset op;
+                if (loadPreset (other, op).wasOk())
+                {
+                    op.slot = -1;
+                    other.replaceWithText (juce::JSON::toString (op.toVar()));
+                    if (displaced != nullptr) *displaced = op.name;
+                }
+            }
     if (! f.replaceWithText (juce::JSON::toString (p.toVar())))
         return juce::Result::fail ("No pude guardar el preset en " + f.getFullPathName());
     written = f;
@@ -368,6 +414,9 @@ juce::Result Library::importPack (const juce::File& pack, Preset& imported)
 
     if (! havePreset)
         return juce::Result::fail ("El paquete no tiene preset.");
+
+    // La ubicación del que lo compartió no se respeta: va al primer lugar libre.
+    imported.slot = nextFreeSlot();
 
     // Por si al copiar hubo que renombrar un archivo.
     if (ampName.isNotEmpty())   imported.ampFile = ampName;

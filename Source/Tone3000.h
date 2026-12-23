@@ -2,6 +2,7 @@
 
 #include <juce_core/juce_core.h>
 #include <juce_data_structures/juce_data_structures.h>
+#include <juce_gui_basics/juce_gui_basics.h>
 #include <functional>
 #include <memory>
 
@@ -37,8 +38,24 @@ public:
     };
     using Done = std::function<void (Outcome)>;
 
-    // Abre el catálogo de TONE3000 en el navegador para elegir un tono de ese tipo.
-    void browse (Library::Kind kind, Done done);
+    // Abre el catálogo de TONE3000 para elegir un tono de ese tipo: en una ventana dentro
+    // de la app (Windows con WebView2) o, si no se puede, en el navegador.
+    void browse (Library::Kind kind, Done done, juce::Component* centreOn = nullptr);
+    static bool canShowInsideApp();
+
+    // Conectar la cuenta (para las listas).
+    void connect (std::function<void (bool ok, juce::String message)> done, juce::Component* centreOn = nullptr);
+
+    // Listas de TONE3000 dentro de la app.
+    enum class Feed { trending, latest, favorites, downloaded };
+    struct ToneInfo
+    {
+        int id = 0;
+        juce::String title, creator, gear, format, license;
+        int downloads = 0;
+        Library::Kind kind = Library::Kind::amp;
+    };
+    void listFeed (Feed feed, Library::Kind kind, std::function<void (bool ok, juce::String error, juce::Array<ToneInfo>)> done);
 
     // Baja un tono conocido (por ejemplo, el que pide un preset compartido).
     void fetchTone (int toneId, int preferredModelId, Library::Kind kind, Done done);
@@ -48,6 +65,7 @@ public:
 private:
     void downloadFromTone (const t3k::ToneWithModels&, Library::Kind, int preferredModelId, Done);
     void loadToneFlow (int toneId, int preferredModelId, Library::Kind, Done);
+    juce::Component::SafePointer<juce::Component> lastCentreOn;
 
     struct Shared;
     juce::SharedResourcePointer<Shared> shared;

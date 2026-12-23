@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "AudioSetup.h"
+#include "Wizard.h"
 
 #if JucePlugin_Build_Standalone
 #include <juce_audio_devices/juce_audio_devices.h>
@@ -393,8 +394,23 @@ HDXEditor::HDXEditor (HDXProcessor& p) : AudioProcessorEditor (p), proc (p)
     addAndMakeVisible (helpButton);
 
     // --- Biblioteca
-    for (auto* b : { &ampsTab, &pedalsTab, &cabsTab, &presetsTab })
+    for (auto* b : { &ampsTab, &pedalsTab, &cabsTab, &presetsTab, &exploreTab })
         addAndMakeVisible (b);
+    exploreTab.onClick = [this] { setTab (Tab::explore); };
+    exploreTab.setTooltip (juce::String (juce::CharPointer_UTF8 ("Tendencias, \303\272ltimos y tus favoritos de TONE3000, sin salir de la app")));
+    feedCombo.addItem ("Tendencias", 1);
+    feedCombo.addItem (juce::String (juce::CharPointer_UTF8 ("\303\232ltimos publicados")), 2);
+    feedCombo.addItem ("Mis favoritos", 3);
+    feedCombo.addItem ("Mis descargas", 4);
+    feedCombo.setSelectedId (1, dontSendNotification);
+    feedKindCombo.addItem ("Amplis", 1);
+    feedKindCombo.addItem ("Pedales", 2);
+    feedKindCombo.addItem ("Cajas", 3);
+    feedKindCombo.setSelectedId (1, dontSendNotification);
+    feedCombo.onChange = [this] { loadFeed(); };
+    feedKindCombo.onChange = [this] { loadFeed(); };
+    addChildComponent (feedCombo);
+    addChildComponent (feedKindCombo);
     ampsTab.onClick    = [this] { setTab (Tab::amps); };
     pedalsTab.onClick  = [this] { setTab (Tab::pedals); };
     cabsTab.onClick    = [this] { setTab (Tab::cabs); };
@@ -517,6 +533,37 @@ HDXEditor::HDXEditor (HDXProcessor& p) : AudioProcessorEditor (p), proc (p)
     presetAuthor.onTextChange = [this] { proc.presetAuthor = presetAuthor.getText(); };
     saveButton.onClick   = [this] { savePreset(); };
     exportButton.onClick = [this] { exportPack(); };
+    bankDownButton.onClick = [this] { proc.stepBank (-1); };
+    bankUpButton.onClick   = [this] { proc.stepBank (+1); };
+    prevButton.setTooltip ("Preset anterior (como el POD)");
+    nextButton.setTooltip ("Preset siguiente (como el POD)");
+    slotCombo.addItem (juce::String (juce::CharPointer_UTF8 ("Sin ubicaci\303\263n")), 1000);
+    for (int i = 0; i < 128; ++i)
+        slotCombo.addItem ("Guardar en " + SwitchMap::slotName (i), i + 1);
+    slotCombo.setTooltip (juce::String (juce::CharPointer_UTF8 ("Ubicaci\303\263n del preset, igual que en el POD (banco 1-32, switch A-D)")));
+    for (auto* c : std::initializer_list<Component*> { &bankDownButton, &bankUpButton, &podDisplay, &slotCombo })
+        addAndMakeVisible (c);
+
+    footStrip = std::make_unique<FootStrip> (proc);
+    addAndMakeVisible (*footStrip);
+
+    // --- Salida
+    styleSmallLabel (outTitle, "SALIDA");
+    monoAtt = std::make_unique<ButtonAttachment> (proc.apvts, P::info (P::outMono).id, monoButton);
+    limiterAtt = std::make_unique<ButtonAttachment> (proc.apvts, P::info (P::limiterOn).id, limiterButton);
+    monoButton.setTooltip ("Suma izquierda y derecha: lo que suele pedir el sonidista para la consola");
+    limiterButton.setTooltip ("Evita picos que saturen la consola");
+    volPedalSlider.setSliderStyle (Slider::LinearHorizontal);
+    volPedalSlider.setTextBoxStyle (Slider::TextBoxRight, false, 54, 18);
+    volPedalSlider.setTextValueSuffix (" %");
+    volPedalSlider.setColour (Slider::trackColourId, HDXLookAndFeel::accent);
+    volPedalAtt = std::make_unique<SliderAttachment> (proc.apvts, P::info (P::volPedal).id, volPedalSlider);
+    styleSmallLabel (volPedalLabel, juce::String (juce::CharPointer_UTF8 ("Pedal de volumen (expresi\303\263n)")));
+    wizardButton.onClick = [this] { showWizard(); };
+    wizardButton.setTooltip (juce::String (juce::CharPointer_UTF8 ("Vuelve a abrir la configuraci\303\263n guiada de la primera vez")));
+    for (auto* c : std::initializer_list<Component*> { &outTitle, &monoButton, &limiterButton, &volPedalSlider, &volPedalLabel, &wizardButton })
+        addAndMakeVisible (c);
+
     prevButton.onClick   = [this] { proc.stepPreset (-1); };
     nextButton.onClick   = [this] { proc.stepPreset (+1); };
     exportButton.setTooltip ("Crea un archivo .hdextreme con el preset, el ampli y el IR, listo para pasar a otra persona");
@@ -529,10 +576,15 @@ HDXEditor::HDXEditor (HDXProcessor& p) : AudioProcessorEditor (p), proc (p)
 
     setWantsKeyboardFocus (true);
     setResizable (true, true);
-    setResizeLimits (1180, 760, 2400, 1600);
-    setSize (1240, 800);
+    setResizeLimits (1100, 790, 2400, 1600);
+    setSize (1260, 860);
 
     proc.addChangeListener (this);
+    if (! proc.isWizardDone())
+    {
+        SafePointer<HDXEditor> safe (this);
+        Timer::callAfterDelay (600, [safe] { if (safe != nullptr && safe->isShowing()) safe->showWizard(); });
+    }
     setTab (Tab::amps);
     updateLabels();
     startTimerHz (30);
@@ -541,6 +593,7 @@ HDXEditor::HDXEditor (HDXProcessor& p) : AudioProcessorEditor (p), proc (p)
 HDXEditor::~HDXEditor()
 {
     if (switchesWindow != nullptr) delete switchesWindow.getComponent();
+    if (wizardWindow != nullptr) delete wizardWindow.getComponent();
     proc.removeChangeListener (this);
     setLookAndFeel (nullptr);
 }
@@ -559,9 +612,10 @@ void HDXEditor::paint (Graphics& g)
     auto chain = area.removeFromTop (128);
     g.fillRoundedRectangle (chain.toFloat(), 10.0f);
     area.removeFromTop (12);
-    auto bottom = area.removeFromBottom (150);
+    auto bottom = area.removeFromBottom (172);
     g.fillRoundedRectangle (bottom.toFloat(), 10.0f);
     area.removeFromBottom (12);
+    area.removeFromBottom (140);
     g.setColour (Colour (0xff2c2724));
     g.fillRoundedRectangle (area.toFloat(), 10.0f);
 
@@ -586,6 +640,8 @@ void HDXEditor::resized()
     header.removeFromRight (8);
     switchesButton.setBounds (header.removeFromRight (150).reduced (0, 4));
     header.removeFromRight (8);
+    wizardButton.setBounds (header.removeFromRight (100).reduced (0, 4));
+    header.removeFromRight (8);
     if (audioButton.isVisible())
     {
         audioButton.setBounds (header.removeFromRight (90).reduced (0, 4));
@@ -604,18 +660,24 @@ void HDXEditor::resized()
     auto left = area.removeFromLeft (320).reduced (10);
     {
         auto tabs = left.removeFromTop (30);
-        const int w = tabs.getWidth() / 4;
-        ampsTab.setBounds (tabs.removeFromLeft (w).reduced (2, 0));
-        pedalsTab.setBounds (tabs.removeFromLeft (w).reduced (2, 0));
-        cabsTab.setBounds (tabs.removeFromLeft (w).reduced (2, 0));
-        presetsTab.setBounds (tabs.reduced (2, 0));
+        const int w = tabs.getWidth() / 5;
+        ampsTab.setBounds (tabs.removeFromLeft (w).reduced (1, 0));
+        pedalsTab.setBounds (tabs.removeFromLeft (w).reduced (1, 0));
+        cabsTab.setBounds (tabs.removeFromLeft (w).reduced (1, 0));
+        presetsTab.setBounds (tabs.removeFromLeft (w).reduced (1, 0));
+        exploreTab.setBounds (tabs.reduced (1, 0));
         left.removeFromTop (8);
         auto t3kRow = left.removeFromTop (32);
         t3kMenuButton.setBounds (t3kRow.removeFromRight (36).reduced (2, 0));
         t3kButton.setBounds (t3kRow.reduced (2, 0));
         poweredBy.setBounds (left.removeFromTop (18).reduced (2, 0));
         left.removeFromTop (6);
-        searchBox.setBounds (left.removeFromTop (28));
+        {
+            auto sb = left.removeFromTop (28);
+            searchBox.setBounds (sb);
+            feedCombo.setBounds (sb.removeFromLeft (sb.getWidth() * 3 / 5).withTrimmedRight (4));
+            feedKindCombo.setBounds (sb);
+        }
         left.removeFromTop (8);
         auto bottom = left.removeFromBottom (64);
         auto row1 = bottom.removeFromTop (30);
@@ -632,8 +694,9 @@ void HDXEditor::resized()
     // Cadena
     auto chain = area.removeFromTop (128).reduced (14, 8);
     {
-        auto warn = chain.removeFromRight (jmax (200, chain.getWidth() / 4));
-        warningLabel.setBounds (warn);
+        podDisplay.setBounds (chain.removeFromRight (300).reduced (0, 2));
+        chain.removeFromRight (12);
+        warningLabel.setBounds (chain.removeFromBottom (30));
         const int cw = chain.getWidth() / 3;
         auto a = chain.removeFromLeft (cw).withTrimmedRight (8);
         auto b = chain.removeFromLeft (cw).withTrimmedRight (8);
@@ -644,22 +707,23 @@ void HDXEditor::resized()
                std::tuple { c, &irTitle, &irName, &irCredit, &irSwitch, &irClear } })
         {
             auto swArea = box.removeFromLeft (58);
-            sw->setBounds (swArea.withSizeKeepingCentre (52, 66));
+            sw->setBounds (swArea.withSizeKeepingCentre (50, 62));
             box.removeFromLeft (6);
-            title->setBounds (box.removeFromTop (18));
-            name->setBounds (box.removeFromTop (28));
-            credit->setBounds (box.removeFromTop (18));
-            clear->setBounds (box.removeFromTop (28).removeFromLeft (76).reduced (0, 3));
+            title->setBounds (box.removeFromTop (16));
+            name->setBounds (box.removeFromTop (24));
+            auto lastRow = box.removeFromTop (24);
+            clear->setBounds (lastRow.removeFromRight (64).reduced (0, 2));
+            credit->setBounds (lastRow);
         }
     }
     area.removeFromTop (12);
 
     // Abajo: entrada/salida y presets
-    auto bottom = area.removeFromBottom (150).reduced (14, 10);
+    auto bottom = area.removeFromBottom (172).reduced (14, 10);
     {
-        auto io = bottom.removeFromLeft (360);
-        auto knobsArea = io.removeFromLeft (180);
-        auto c1 = knobsArea.removeFromLeft (90), c2 = knobsArea;
+        auto io = bottom.removeFromLeft (300);
+        auto knobsArea = io.removeFromLeft (170);
+        auto c1 = knobsArea.removeFromLeft (85), c2 = knobsArea;
         inputLabel.setBounds (c1.removeFromTop (18));
         inputKnob.setBounds (c1);
         outputLabel.setBounds (c2.removeFromTop (18));
@@ -673,21 +737,40 @@ void HDXEditor::resized()
         gateLed.setBounds (io.removeFromTop (20));
         compLed.setBounds (io.removeFromTop (20));
 
-        bottom.removeFromLeft (20);
-        presetTitle.setBounds (bottom.removeFromTop (20));
-        auto row = bottom.removeFromTop (30);
-        prevButton.setBounds (row.removeFromLeft (34));
-        row.removeFromLeft (4);
-        nextButton.setBounds (row.removeFromLeft (34));
-        row.removeFromLeft (8);
+        bottom.removeFromLeft (14);
+        auto out = bottom.removeFromLeft (210);
+        outTitle.setBounds (out.removeFromTop (20));
+        monoButton.setBounds (out.removeFromTop (26));
+        limiterButton.setBounds (out.removeFromTop (26));
+        volPedalLabel.setBounds (out.removeFromTop (18));
+        volPedalSlider.setBounds (out.removeFromTop (24));
+
+        bottom.removeFromLeft (14);
+        auto pr = bottom;
+        presetTitle.setBounds (pr.removeFromTop (20));
+        auto row = pr.removeFromTop (30);
         presetName.setBounds (row.removeFromLeft (row.getWidth() * 3 / 5).withTrimmedRight (8));
         presetAuthor.setBounds (row);
-        bottom.removeFromTop (10);
-        auto row2 = bottom.removeFromTop (32);
-        saveButton.setBounds (row2.removeFromLeft (150));
-        row2.removeFromLeft (10);
-        exportButton.setBounds (row2.removeFromLeft (220));
+        pr.removeFromTop (8);
+        auto row2 = pr.removeFromTop (30);
+        prevButton.setBounds (row2.removeFromLeft (34));
+        row2.removeFromLeft (4);
+        nextButton.setBounds (row2.removeFromLeft (34));
+        row2.removeFromLeft (8);
+        bankDownButton.setBounds (row2.removeFromLeft (72));
+        row2.removeFromLeft (4);
+        bankUpButton.setBounds (row2.removeFromLeft (72));
+        row2.removeFromLeft (8);
+        slotCombo.setBounds (row2);
+        pr.removeFromTop (8);
+        auto row3 = pr.removeFromTop (30);
+        saveButton.setBounds (row3.removeFromLeft (row3.getWidth() * 2 / 5).withTrimmedRight (6));
+        exportButton.setBounds (row3);
     }
+    area.removeFromBottom (12);
+
+    // Fila de switches como el POD
+    footStrip->setBounds (area.removeFromBottom (128));
     area.removeFromBottom (12);
 
     // Pedalera
@@ -799,7 +882,19 @@ void HDXEditor::updateLabels()
     setSlot (ampName, ampCredit, amp, juce::String (juce::CharPointer_UTF8 ("(eleg\303\255 un ampli)")));
     setSlot (irName, irCredit, ir, "(sin caja)");
 
-    t3kButton.setEnabled (tab != Tab::presets && ! proc.tone3000.isBusy());
+    {
+        const auto slotTxt = proc.currentSlot >= 0 ? SwitchMap::slotName (proc.currentSlot) : String ("--");
+        const auto pad = proc.currentSlot >= 0 && proc.currentSlot < 36 ? "0" + slotTxt : slotTxt;
+        const bool empty = proc.currentSlot >= 0 && ! proc.library.findPresetAtSlot (proc.currentSlot).existsAsFile();
+        podDisplay.set (pad, "BANK " + pad + (proc.podMode.load() == 0 ? "   PRESET" : "   PEDAL"),
+                        empty ? String (juce::String (juce::CharPointer_UTF8 ("(vac\303\255o: Guardar preset)"))) : proc.presetName.isNotEmpty() ? proc.presetName : String ("(sin preset)"));
+    }
+    if (! slotCombo.isPopupActive())
+    {
+        const int want = proc.currentSlot >= 0 ? proc.currentSlot : proc.library.nextFreeSlot();
+        slotCombo.setSelectedId (want >= 0 ? want + 1 : 1000, dontSendNotification);
+    }
+    t3kButton.setEnabled (tab != Tab::presets && tab != Tab::explore && ! proc.tone3000.isBusy());
     t3kButton.setButtonText (tab == Tab::pedals ? "Buscar pedales en TONE3000"
                            : tab == Tab::cabs   ? "Buscar cajas en TONE3000"
                                                 : "Buscar amplis en TONE3000");
@@ -819,29 +914,110 @@ void HDXEditor::setTab (Tab t)
     pedalsTab.setToggleState (t == Tab::pedals, dontSendNotification);
     cabsTab.setToggleState (t == Tab::cabs, dontSendNotification);
     presetsTab.setToggleState (t == Tab::presets, dontSendNotification);
+    exploreTab.setToggleState (t == Tab::explore, dontSendNotification);
+    searchBox.setVisible (t != Tab::explore);
+    feedCombo.setVisible (t == Tab::explore);
+    feedKindCombo.setVisible (t == Tab::explore);
+    if (t == Tab::explore) loadFeed();
     refreshList();
     updateLabels();
 }
 
+void HDXEditor::loadFeed()
+{
+    feedItems.clear();
+    feedNeedsConnect = false;
+    feedMessage = "Cargando TONE3000...";
+    list.updateContent(); list.repaint();
+    if (! proc.tone3000.hasKey())
+    {
+        feedMessage = juce::String (juce::CharPointer_UTF8 ("Falta la clave de TONE3000: toc\303\241 \"Buscar en TONE3000\" para cargarla."));
+        list.updateContent(); list.repaint();
+        return;
+    }
+    const int feedId = feedCombo.getSelectedId();
+    if ((feedId == 3 || feedId == 4 || ! proc.tone3000.isConnected()) && ! proc.tone3000.isConnected())
+    {
+        feedNeedsConnect = true;
+        feedMessage = juce::String (juce::CharPointer_UTF8 ("Toc\303\241 ac\303\241 para conectar tu cuenta de TONE3000."));
+        list.updateContent(); list.repaint();
+        return;
+    }
+    const auto feed = feedId == 2 ? Tone3000::Feed::latest : feedId == 3 ? Tone3000::Feed::favorites
+                    : feedId == 4 ? Tone3000::Feed::downloaded : Tone3000::Feed::trending;
+    const auto kind = feedKindCombo.getSelectedId() == 2 ? Library::Kind::pedal
+                    : feedKindCombo.getSelectedId() == 3 ? Library::Kind::cab : Library::Kind::amp;
+    SafePointer<HDXEditor> safe (this);
+    proc.tone3000.listFeed (feed, kind, [safe] (bool ok, String err, juce::Array<Tone3000::ToneInfo> items)
+    {
+        if (safe == nullptr || safe->tab != Tab::explore) return;
+        safe->feedItems = items;
+        safe->feedMessage = ok ? (items.isEmpty() ? String ("No hay tonos de este tipo en esta lista.") : String()) : err;
+        safe->list.updateContent();
+        safe->list.repaint();
+    });
+}
+
 void HDXEditor::refreshList()
 {
+    if (tab == Tab::explore) { list.updateContent(); list.repaint(); return; }
     Array<File> all = tab == Tab::presets ? proc.library.listPresets() : proc.library.list (kindOf (tab));
     const auto q = searchBox.getText().trim();
     shown.clear();
+    shownSlots.clear();
     for (auto& f : all)
     {
         if (q.isEmpty() || f.getRelativePathFrom (proc.library.getRoot()).containsIgnoreCase (q)
             || Library::readCredit (f).creator.containsIgnoreCase (q))
+        {
             shown.add (f);
+            int slot = -1;
+            if (tab == Tab::presets)
+            {
+                Preset p;
+                if (proc.library.loadPreset (f, p).wasOk()) slot = p.slot;
+            }
+            shownSlots.add (slot);
+        }
     }
     list.updateContent();
     list.repaint();
 }
 
-int HDXEditor::getNumRows() { return shown.isEmpty() ? 1 : shown.size(); }
+int HDXEditor::getNumRows()
+{
+    if (tab == Tab::explore) return feedItems.isEmpty() ? 1 : feedItems.size();
+    return shown.isEmpty() ? 1 : shown.size();
+}
 
 void HDXEditor::paintListBoxItem (int row, Graphics& g, int w, int h, bool selected)
 {
+    if (tab == Tab::explore)
+    {
+        if (feedItems.isEmpty())
+        {
+            if (row != 0) return;
+            g.setColour (feedNeedsConnect ? HDXLookAndFeel::accent : HDXLookAndFeel::textDim);
+            g.setFont (FontOptions (13.0f));
+            g.drawFittedText (feedMessage, 10, 0, w - 20, h, Justification::centredLeft, 2);
+            return;
+        }
+        if (! isPositiveAndBelow (row, feedItems.size())) return;
+        const auto& it = feedItems.getReference (row);
+        if (selected)
+        {
+            g.setColour (HDXLookAndFeel::panelLight);
+            g.fillRoundedRectangle (2.0f, 2.0f, (float) w - 4.0f, (float) h - 4.0f, 5.0f);
+        }
+        g.setColour (HDXLookAndFeel::text);
+        g.setFont (FontOptions (14.0f));
+        g.drawText (it.title, 10, 2, w - 20, h / 2 + 2, Justification::centredLeft, true);
+        g.setColour (HDXLookAndFeel::textDim);
+        g.setFont (FontOptions (11.5f));
+        g.drawText (it.creator + juce::String (juce::CharPointer_UTF8 ("  \302\267  ")) + it.license.toUpperCase() + juce::String (juce::CharPointer_UTF8 ("  \302\267  ")) + String (it.downloads) + " descargas",
+                    10, h / 2, w - 20, h / 2 - 2, Justification::centredLeft, true);
+        return;
+    }
     if (shown.isEmpty())
     {
         if (row != 0) return;
@@ -860,7 +1036,8 @@ void HDXEditor::paintListBoxItem (int row, Graphics& g, int w, int h, bool selec
     const bool current = (tab == Tab::amps && f == proc.engine.getAmpFile())
                       || (tab == Tab::pedals && f == proc.engine.getPedalFile())
                       || (tab == Tab::cabs && f == proc.engine.getIRFile())
-                      || (tab == Tab::presets && f.getFileNameWithoutExtension() == Library::safeFileName (proc.presetName));
+                      || (tab == Tab::presets && ((shownSlots[row] >= 0 && shownSlots[row] == proc.currentSlot)
+                                                  || (shownSlots[row] < 0 && f.getFileNameWithoutExtension() == Library::safeFileName (proc.presetName))));
 
     if (selected || current)
     {
@@ -873,7 +1050,9 @@ void HDXEditor::paintListBoxItem (int row, Graphics& g, int w, int h, bool selec
     const auto credit = Library::readCredit (f);
     if (credit.isValid() && sub.isNotEmpty())
         sub = credit.title + juce::String (juce::CharPointer_UTF8 ("  \302\267  ")) + credit.creator;
-    const auto name = (tab == Tab::presets ? String (row + 1) + ".  " : String()) + f.getFileNameWithoutExtension();
+    const int slot = shownSlots[row];
+    const auto name = (tab == Tab::presets ? (slot >= 0 ? SwitchMap::slotName (slot) : String ("--")) + "   " : String())
+                      + f.getFileNameWithoutExtension();
 
     g.setColour (current ? HDXLookAndFeel::accent : HDXLookAndFeel::text);
     g.setFont (FontOptions (15.0f, current ? Font::bold : Font::plain));
@@ -896,6 +1075,26 @@ void HDXEditor::returnKeyPressed (int row) { activateRow (row); }
 
 void HDXEditor::activateRow (int row)
 {
+    if (tab == Tab::explore)
+    {
+        if (feedItems.isEmpty())
+        {
+            if (feedNeedsConnect)
+            {
+                SafePointer<HDXEditor> safe (this);
+                proc.tone3000.connect ([safe] (bool, String msg)
+                {
+                    if (safe == nullptr) return;
+                    safe->proc.setStatus (msg);
+                    safe->loadFeed();
+                }, getTopLevelComponent());
+            }
+            return;
+        }
+        if (isPositiveAndBelow (row, feedItems.size()))
+            proc.downloadTone3000 (feedItems[row].id, feedItems[row].kind);
+        return;
+    }
     if (! isPositiveAndBelow (row, shown.size())) return;
     const auto f = shown[row];
     if (tab != Tab::presets)
@@ -911,6 +1110,7 @@ void HDXEditor::activateRow (int row)
 
 void HDXEditor::showRowMenu (int row)
 {
+    if (tab == Tab::explore) return;
     if (! isPositiveAndBelow (row, shown.size())) return;
     const auto f = shown[row];
     const auto credit = Library::readCredit (f);
@@ -970,9 +1170,9 @@ void HDXEditor::askForTone3000Key (std::function<void()> then)
 
 void HDXEditor::startTone3000()
 {
-    if (tab == Tab::presets) setTab (Tab::amps);
+    if (tab == Tab::presets || tab == Tab::explore) setTab (Tab::amps);
     const auto kind = kindOf (tab);
-    askForTone3000Key ([this, kind] { proc.browseTone3000 (kind); updateLabels(); });
+    askForTone3000Key ([this, kind] { proc.browseTone3000 (kind, getTopLevelComponent()); updateLabels(); });
 }
 
 void HDXEditor::showTone3000Menu()
@@ -1003,10 +1203,16 @@ void HDXEditor::savePreset()
         presetName.grabKeyboardFocus();
         return;
     }
+    const int id = slotCombo.getSelectedId();
+    p.slot = (id >= 1 && id <= 128) ? id - 1 : -1;
     File written;
-    auto r = proc.library.savePreset (p, written);
-    proc.setStatus (r.wasOk() ? "Preset guardado: " + written.getFileNameWithoutExtension() : r.getErrorMessage(), r.failed());
-    if (tab == Tab::presets) refreshList();
+    String displaced;
+    auto r = proc.library.savePreset (p, written, &displaced);
+    if (r.failed()) { proc.setStatus (r.getErrorMessage(), true); return; }
+    proc.currentSlot = p.slot;
+    proc.setStatus ("Preset guardado" + (p.slot >= 0 ? " en " + SwitchMap::slotName (p.slot) : String()) + ": " + p.name
+                    + (displaced.isNotEmpty() ? "  (\"" + displaced + juce::String (juce::CharPointer_UTF8 ("\" qued\303\263 sin ubicaci\303\263n)")) : String()));
+    refreshList();
 }
 
 void HDXEditor::exportPack()
@@ -1118,6 +1324,30 @@ void HDXEditor::showSwitches()
     switchesWindow = o.launchAsync();
 }
 
+void HDXEditor::showWizard()
+{
+    if (wizardWindow != nullptr) { wizardWindow->toFront (true); return; }
+    DialogWindow::LaunchOptions o;
+    SafePointer<HDXEditor> safe (this);
+    o.content.setOwned (new WizardComponent (proc, [safe]
+    {
+        // Cerrar la ventana después de salir del clic (si no, se borra el botón mientras se usa).
+        MessageManager::callAsync ([safe]
+        {
+            if (safe == nullptr) return;
+            if (safe->wizardWindow != nullptr) delete safe->wizardWindow.getComponent();
+            safe->updateLabels();
+        });
+    }));
+    o.dialogTitle = "Configurar HD Extreme";
+    o.dialogBackgroundColour = HDXLookAndFeel::panel;
+    o.escapeKeyTriggersCloseButton = false;
+    o.useNativeTitleBar = true;
+    o.resizable = false;
+    o.componentToCentreAround = this;
+    wizardWindow = o.launchAsync();
+}
+
 void HDXEditor::showGuide()
 {
     AlertWindow::showMessageBoxAsync (MessageBoxIconType::InfoIcon, juce::String (juce::CharPointer_UTF8 ("Gu\303\255a r\303\241pida")),
@@ -1129,4 +1359,233 @@ void HDXEditor::showGuide()
         juce::String (juce::CharPointer_UTF8 ("6. En \"Switches / MIDI...\" asign\303\241 los switches del POD (o teclas) a cada pedal.\n")) +
         "7. \"Exportar para compartir\" crea un archivo para pasarle a otra persona. Lo de TONE3000 viaja como enlace.\n\n"
         "Atajos: teclas 1-9 prenden/apagan pedales, flechas cambian de preset, T = tap tempo.", "Entendido", this);
+}
+
+//==============================================================================
+// Pantalla y fila de switches con el aspecto del POD HD300
+void PodDisplay::paint (Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    g.setColour (Colour (0xff0d0d0e));
+    g.fillRoundedRectangle (r, 8.0f);
+    g.setColour (Colour (0xff3a3a3c));
+    g.drawRoundedRectangle (r.reduced (0.5f), 8.0f, 1.0f);
+
+    auto inner = r.reduced (10.0f);
+    // Display rojo de 7 segmentos ("06C")
+    auto seg = inner.removeFromLeft (92.0f);
+    g.setColour (Colour (0xff1a0806));
+    g.fillRoundedRectangle (seg, 4.0f);
+    g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 38.0f, Font::bold));
+    g.setColour (Colour (0xffff3b22).withAlpha (0.10f));
+    g.drawText ("888", seg, Justification::centred);
+    g.setColour (Colour (0xffff3b22));
+    g.drawText (s, seg, Justification::centred);
+
+    inner.removeFromLeft (10.0f);
+    // Pantalla azul
+    g.setGradientFill (ColourGradient (Colour (0xff5b7fd6), inner.getX(), inner.getY(),
+                                       Colour (0xff3e5fb8), inner.getX(), inner.getBottom(), false));
+    g.fillRoundedRectangle (inner, 4.0f);
+    g.setColour (Colours::white.withAlpha (0.95f));
+    auto lines = inner.reduced (8.0f, 6.0f);
+    g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 15.0f, Font::bold));
+    g.drawText (l1, lines.removeFromTop (lines.getHeight() / 2), Justification::centredLeft, true);
+    g.setFont (FontOptions (Font::getDefaultMonospacedFontName(), 16.0f, Font::plain));
+    g.drawFittedText (l2, lines.toNearestInt(), Justification::centredLeft, 1, 0.7f);
+}
+
+void FootStrip::timerCallback()
+{
+    const int bank = proc.currentSlot < 0 ? 0 : proc.currentSlot / 4;
+    if (bank != nameBank || ++tick % 20 == 0)
+    {
+        nameBank = bank;
+        for (int i = 0; i < 4; ++i)
+        {
+            Preset p;
+            auto f = proc.library.findPresetAtSlot (bank * 4 + i);
+            names[i] = f.existsAsFile() && proc.library.loadPreset (f, p).wasOk() ? p.name : String ("-");
+        }
+    }
+    repaint();
+}
+
+void FootStrip::resized()
+{
+    auto r = getLocalBounds().toFloat().reduced (14.0f, 8.0f);
+    const float d = jmin (58.0f, r.getHeight() - 58.0f);
+    expR = r.removeFromRight (78.0f);
+    r.removeFromRight (12.0f);
+    tapR = r.removeFromLeft (96.0f);
+    modeR = r.removeFromLeft (150.0f);
+    const float w = r.getWidth() / 4.0f;
+    for (int i = 0; i < 4; ++i)
+        footR[i] = r.removeFromLeft (w);
+    juce::ignoreUnused (d);
+    // Flechas de banco como en el POD: ▲ entre A-B y ▼ entre B-C
+    const float y = footR[0].getBottom() - 16.0f;
+    upR   = Rectangle<float> (footR[0].getRight() - 14.0f, y - 8.0f, 28.0f, 22.0f);
+    downR = Rectangle<float> (footR[1].getRight() - 14.0f, y - 8.0f, 28.0f, 22.0f);
+}
+
+void FootStrip::drawSwitch (Graphics& g, Rectangle<float> r, bool down)
+{
+    // Switch metálico redondo
+    auto c = r.getCentre();
+    const float d = jmin (r.getWidth(), r.getHeight());
+    auto outer = Rectangle<float> (d, d).withCentre (c);
+    g.setColour (Colour (0xff0b0b0b));
+    g.fillEllipse (outer.expanded (3.0f));
+    g.setGradientFill (ColourGradient (Colour (0xffe9e6e1), c.x, outer.getY(), Colour (0xff6e6a65), c.x, outer.getBottom(), false));
+    g.fillEllipse (down ? outer.reduced (2.0f) : outer);
+    g.setColour (Colour (0xff3a3835));
+    g.drawEllipse (outer.reduced (d * 0.22f), 1.2f);
+    g.setColour (Colour (0xffbdb9b3));
+    g.fillEllipse (outer.reduced (d * 0.3f));
+}
+
+void FootStrip::paint (Graphics& g)
+{
+    auto bounds = getLocalBounds().toFloat();
+    g.setGradientFill (ColourGradient (Colour (0xff1f1f21), 0, 0, Colour (0xff101011), 0, bounds.getBottom(), false));
+    g.fillRoundedRectangle (bounds, 10.0f);
+    g.setColour (Colour (0xff3a3a3c));
+    g.drawRoundedRectangle (bounds.reduced (0.5f), 10.0f, 1.0f);
+
+    const auto gold = Colour (0xffd9b45b);
+    const int mode = proc.podMode.load();
+    const float swD = 50.0f;
+
+    auto led = [&g] (Rectangle<float> r, Colour col, bool on)
+    {
+        if (on) { g.setColour (col.withAlpha (0.35f)); g.fillEllipse (r.expanded (4.0f)); }
+        g.setColour (on ? col : col.withMultipliedBrightness (0.25f));
+        g.fillEllipse (r);
+    };
+
+    // TAP
+    {
+        auto r = tapR;
+        g.setColour (gold);
+        g.setFont (FontOptions (15.0f, Font::bold));
+        g.drawText ("TAP", r.removeFromTop (20.0f), Justification::centred);
+        const double now = Time::getMillisecondCounterHiRes();
+        const double interval = proc.tapIntervalMs > 0 ? proc.tapIntervalMs : (double) proc.engine.params.get (P::delayMs);
+        const bool blink = interval > 0 && std::fmod (now, interval) < 70.0;
+        led (Rectangle<float> (8.0f, 8.0f).withCentre ({ r.getCentreX(), r.getY() + 4.0f }), Colour (0xffff3b22), blink);
+        r.removeFromTop (10.0f);
+        drawSwitch (g, Rectangle<float> (swD, swD).withCentre ({ r.getCentreX(), r.getY() + swD / 2 }), pressed == 10);
+        g.setColour (HDXLookAndFeel::textDim);
+        g.setFont (FontOptions (10.0f));
+        g.drawText ("TEMPO DELAY", Rectangle<float> (r.getX(), r.getY() + swD + 6.0f, r.getWidth(), 14.0f), Justification::centred);
+    }
+
+    // MODE con sus tres luces
+    {
+        auto r = modeR;
+        auto leds = r.removeFromLeft (62.0f);
+        const char* names[] = { "PRESET", "PEDAL", "LOOPER" };
+        const Colour cols[] = { Colour (0xff4fd34f), Colour (0xffffd23a), Colour (0xffff3b22) };
+        for (int i = 0; i < 3; ++i)
+        {
+            auto row = Rectangle<float> (leds.getX(), leds.getY() + 22.0f + i * 20.0f, leds.getWidth(), 16.0f);
+            led (Rectangle<float> (8.0f, 8.0f).withCentre ({ row.getRight() - 6.0f, row.getCentreY() }), cols[i], i == mode);
+            g.setColour (i == 2 ? HDXLookAndFeel::textDim.withAlpha (0.5f) : HDXLookAndFeel::textDim);
+            g.setFont (FontOptions (10.0f));
+            g.drawText (names[i], row.withTrimmedRight (14.0f), Justification::centredRight);
+        }
+        g.setColour (gold);
+        g.setFont (FontOptions (15.0f, Font::bold));
+        g.drawText ("MODE", r.removeFromTop (20.0f), Justification::centred);
+        r.removeFromTop (10.0f);
+        drawSwitch (g, Rectangle<float> (swD, swD).withCentre ({ r.getCentreX(), r.getY() + swD / 2 }), pressed == 11);
+    }
+
+    // A-D
+    const char* fx[] = { "AMP", "FX1", "FX2", "FX3" };
+    const int bank = proc.currentSlot < 0 ? 0 : proc.currentSlot / 4;
+    for (int i = 0; i < 4; ++i)
+    {
+        auto r = footR[i];
+        auto top = r.removeFromTop (20.0f);
+        g.setColour (gold);
+        g.setFont (FontOptions (15.0f, Font::bold));
+        g.drawText (fx[i], top.removeFromLeft (top.getWidth() * 0.4f), Justification::centredRight);
+        g.setColour (mode == 1 ? HDXLookAndFeel::text : HDXLookAndFeel::textDim);
+        g.setFont (FontOptions (11.0f, Font::bold));
+        g.drawText ("  " + String::fromUTF8 (P::info (proc.footParam[(size_t) i]).label).toUpperCase(), top, Justification::centredLeft, true);
+
+        const bool on = mode == 0 ? (proc.currentSlot == bank * 4 + i)
+                                  : proc.engine.params.on (proc.footParam[(size_t) i]);
+        led (Rectangle<float> (9.0f, 9.0f).withCentre ({ r.getCentreX(), r.getY() + 4.0f }), mode == 0 ? Colour (0xff4fd34f) : Colour (0xffff3b22), on);
+        r.removeFromTop (10.0f);
+        drawSwitch (g, Rectangle<float> (swD, swD).withCentre ({ r.getCentreX(), r.getY() + swD / 2 }), pressed == i);
+
+        auto label = Rectangle<float> (r.getX(), r.getY() + swD + 4.0f, r.getWidth(), 16.0f);
+        g.setColour (HDXLookAndFeel::text);
+        g.setFont (FontOptions (14.0f, Font::bold));
+        g.drawText (String::charToString ((juce_wchar) ('A' + i)), label, Justification::centred);
+        // Preset de esa ubicación en el banco actual (se actualiza en timerCallback)
+        const auto pname = names[i];
+        g.setColour (HDXLookAndFeel::textDim);
+        g.setFont (FontOptions (10.5f));
+        g.drawText (SwitchMap::slotName (bank * 4 + i) + " " + pname, label.translated (0, 15.0f).reduced (6.0f, 0), Justification::centred, true);
+    }
+
+    // Flechas de banco
+    g.setColour (gold);
+    Path up, dn;
+    up.addTriangle (upR.getCentreX(), upR.getY() + 4, upR.getRight() - 6, upR.getBottom() - 4, upR.getX() + 6, upR.getBottom() - 4);
+    dn.addTriangle (downR.getX() + 6, downR.getY() + 4, downR.getRight() - 6, downR.getY() + 4, downR.getCentreX(), downR.getBottom() - 4);
+    g.fillPath (up);
+    g.fillPath (dn);
+
+    // Pedal de expresión con luces WAH / VOL
+    {
+        auto r = expR;
+        auto ledsRow = r.removeFromTop (18.0f);
+        led (Rectangle<float> (8.0f, 8.0f).withCentre ({ ledsRow.getX() + 8.0f, ledsRow.getCentreY() }), Colour (0xff4fd34f), false);
+        led (Rectangle<float> (8.0f, 8.0f).withCentre ({ ledsRow.getCentreX() + 8.0f, ledsRow.getCentreY() }), Colour (0xff4fd34f), true);
+        g.setColour (HDXLookAndFeel::textDim);
+        g.setFont (FontOptions (10.0f, Font::bold));
+        g.drawText ("WAH", ledsRow.withTrimmedLeft (14.0f), Justification::centredLeft);
+        g.drawText ("VOL", ledsRow.withTrimmedLeft (ledsRow.getWidth() / 2 + 14.0f), Justification::centredLeft);
+        r.removeFromTop (4.0f);
+        g.setGradientFill (ColourGradient (Colour (0xff2a2a2c), r.getX(), 0, Colour (0xff18181a), r.getRight(), 0, false));
+        g.fillRoundedRectangle (r, 6.0f);
+        const float v = proc.engine.params.get (P::volPedal) / 100.0f;
+        auto fill = r.reduced (6.0f);
+        fill = fill.removeFromBottom (fill.getHeight() * v);
+        g.setColour (gold.withAlpha (0.75f));
+        g.fillRoundedRectangle (fill, 3.0f);
+        g.setColour (HDXLookAndFeel::text);
+        g.setFont (FontOptions (11.0f, Font::bold));
+        g.drawText (String (roundToInt (v * 100.0f)) + "%", r, Justification::centred);
+    }
+}
+
+void FootStrip::mouseDown (const MouseEvent& e)
+{
+    const auto p = e.position;
+    auto hit = [&p] (Rectangle<float> r) { return r.contains (p); };
+    pressed = -1;
+    if (hit (upR))        { proc.stepBank (+1); return; }
+    if (hit (downR))      { proc.stepBank (-1); return; }
+    if (hit (expR))       { mouseDrag (e); return; }
+    if (hit (tapR))       { pressed = 10; proc.tapTempo(); }
+    else if (hit (modeR)) { pressed = 11; proc.toggleMode(); }
+    else
+        for (int i = 0; i < 4; ++i)
+            if (hit (footR[i])) { pressed = i; proc.pressFootswitch (i); }
+    repaint();
+    Timer::callAfterDelay (150, [safe = SafePointer<FootStrip> (this)] { if (safe != nullptr) { safe->pressed = -1; safe->repaint(); } });
+}
+
+void FootStrip::mouseDrag (const MouseEvent& e)
+{
+    if (! expR.contains (e.mouseDownPosition)) return;
+    auto r = expR.withTrimmedTop (22.0f).reduced (6.0f);
+    const float v = jlimit (0.0f, 1.0f, (r.getBottom() - e.position.y) / r.getHeight());
+    proc.setParam (P::volPedal, v * 100.0f);
 }

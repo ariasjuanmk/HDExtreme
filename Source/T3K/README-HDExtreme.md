@@ -10,3 +10,4 @@ Cambios para HD Extreme:
 - `Client`: nombre del almacén de tokens y carpeta de caché; `setPublishableKey()`.
 - `SecureStore`: alternativa sin cifrar para Linux (solo pruebas).
 - Sin WebView embebida (se usa el navegador del sistema).
+- WebViewAuthFlow.cpp: carpeta de datos de WebView2 en "HD Extreme".

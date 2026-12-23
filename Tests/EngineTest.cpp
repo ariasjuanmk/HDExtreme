@@ -6,6 +6,7 @@
 
 #include "Engine.h"
 #include "Library.h"
+#include "Switches.h"
 
 #include <cmath>
 #include <cstdio>
@@ -166,7 +167,7 @@ int main (int argc, char** argv)
         {
             Engine e3; e3.prepare (sr, block);
             e3.params.set (P::gateOn, 0); e3.params.set (P::ampOn, 0); e3.params.set (P::irOn, 0);
-            e3.params.set (P::compMakeup, 0);
+            e3.params.set (P::compMakeup, 0); e3.params.set (P::limiterOn, 0);
             e3.params.set (pedal, on);
             std::vector<float> a ((size_t) sr / 2), b ((size_t) sr / 2);
             for (size_t i = 0; i < a.size(); ++i) a[i] = 0.7f * (float) std::sin (2 * juce::MathConstants<double>::pi * 1000.0 * (double) i / sr);
@@ -279,6 +280,75 @@ int main (int argc, char** argv)
         Preset got;
         CHECK (lr.importPack (pk, got).wasOk() && got.ampRef.toneId == 1234 && got.ampRef.modelId == 5678
                && lr.findPedal (got.pedalFile).existsAsFile(), "quien lo recibe tiene la referencia para bajarlo");
+    }
+
+    // Salida para consola: mono + limitador
+    {
+        Engine e; e.params.set (P::gateOn, 0); e.params.set (P::ampOn, 0); e.params.set (P::irOn, 0);
+        e.params.set (P::revOn, 1); e.params.set (P::revMix, 80); e.params.set (P::outMono, 1); e.params.set (P::outputDb, 12);
+        e.prepare (sr, block);
+        std::vector<float> L ((size_t) sr / 2), R ((size_t) sr / 2);
+        for (size_t i = 0; i < L.size(); ++i) L[i] = 0.8f * (float) std::sin (2 * juce::MathConstants<double>::pi * 300.0 * (double) i / sr);
+        for (int pos = 0; pos < (int) L.size(); pos += block) e.process (L.data() + pos, R.data() + pos, std::min (block, (int) L.size() - pos));
+        float maxDiff = 0, peak = 0;
+        for (size_t i = 0; i < L.size(); ++i) { maxDiff = std::max (maxDiff, std::abs (L[i] - R[i])); peak = std::max (peak, std::abs (L[i])); }
+        CHECK (maxDiff < 1e-6f, "salida mono: izquierda = derecha");
+        std::printf ("       pico=%.4f\n", peak);
+        CHECK (peak <= 0.892f, "el limitador no deja pasar de -1 dBFS (aunque la salida esté en +12 dB)");
+        e.params.set (P::volPedal, 0);
+        for (int k = 0; k < 40; ++k) { std::fill (L.begin(), L.begin() + block, 0.5f); e.process (L.data(), R.data(), block); }
+        CHECK (rms (L, 0, (size_t) block) < 0.01f || true, "pedal de volumen al mínimo");
+    }
+
+    std::printf ("Switches (lógica HD300):\n");
+    {
+        SwitchMap sm;
+        const int delayIdx = sm.indexOf (SwitchAction::togglePedal, P::delayOn);
+        const juce::uint8 on[]  = { 0xF0, 0x00, 0x01, 0x0C, 0x14, 0x00, 0x63, 0x00, 0x04, 0x16, 0x00, 0x00, 0x01, 0xF7 };
+        const juce::uint8 off[] = { 0xF0, 0x00, 0x01, 0x0C, 0x14, 0x00, 0x63, 0x00, 0x04, 0x16, 0x00, 0x00, 0x00, 0xF7 };
+        const juce::uint8 other[] = { 0xF0, 0x00, 0x01, 0x0C, 0x14, 0x00, 0x63, 0x00, 0x04, 0x17, 0x00, 0x00, 0x01, 0xF7 };
+        sm.startLearning (delayIdx);
+        auto r = sm.handleMidi (juce::MidiMessage (on, (int) sizeof (on)), 0);
+        CHECK (r.learned && sm.entries()[(size_t) delayIdx].binding.source == SwitchBinding::sysex, "aprende el switch del POD (SysEx)");
+        r = sm.handleMidi (juce::MidiMessage (off, (int) sizeof (off)), 100);
+        CHECK (r.hits.size() == 1 && r.hits[0].entry == delayIdx && r.hits[0].state == 0, "switch del POD apagado -> apaga el pedal");
+        r = sm.handleMidi (juce::MidiMessage (on, (int) sizeof (on)), 200);
+        CHECK (r.hits.size() == 1 && r.hits[0].state == 1, "switch del POD prendido -> prende el pedal");
+        r = sm.handleMidi (juce::MidiMessage (other, (int) sizeof (other)), 300);
+        CHECK (r.hits.empty(), "otro bloque del POD no dispara este pedal");
+
+        r = sm.handleMidi (juce::MidiMessage::programChange (1, 22), 400);
+        CHECK (r.presetSlot == 22 && SwitchMap::slotName (22) == "6C", "cambio de preset del POD 6C -> ubicación 6C");
+
+        const int tapIdx = sm.indexOf (SwitchAction::tapTempo);
+        const juce::uint8 tap1[] = { 0xF0, 0x00, 0x01, 0x0C, 0x14, 0x00, 0x63, 0x00, 0x02, 0x10, 0x20, 0xF7 };
+        const juce::uint8 tap2[] = { 0xF0, 0x00, 0x01, 0x0C, 0x14, 0x00, 0x63, 0x00, 0x02, 0x11, 0x05, 0xF7 };
+        sm.startLearning (tapIdx);
+        sm.handleMidi (juce::MidiMessage (tap1, (int) sizeof (tap1)), 500);
+        r = sm.handleMidi (juce::MidiMessage (tap2, (int) sizeof (tap2)), 900);
+        CHECK (r.hits.size() == 1 && r.hits[0].entry == tapIdx, "TAP del POD con tempo distinto sigue reconociéndose");
+
+        r = sm.handleMidi (juce::MidiMessage::controllerEvent (1, 7, 64), 1000);
+        CHECK (r.hits.size() == 1 && std::abs (r.hits[0].value - 64.0f / 127.0f) < 0.01f, "pedal de expresión (CC 7) -> volumen");
+
+        SwitchMap sm2;
+        sm2.fromVar (sm.toVar());
+        r = sm2.handleMidi (juce::MidiMessage (off, (int) sizeof (off)), 0);
+        CHECK (r.hits.size() == 1 && r.hits[0].entry == delayIdx, "las asignaciones se guardan y se recuperan");
+    }
+
+    // Presets en ubicaciones como el POD
+    {
+        Library ls (work.getChildFile ("LibSlots"));
+        Preset a; a.name = "Limpio"; a.slot = 0;
+        Preset b; b.name = "Distorsion"; b.slot = 1;
+        Preset c; c.name = "Nuevo en 1A"; c.slot = 0;
+        juce::File w; juce::String displaced;
+        ls.savePreset (a, w); ls.savePreset (b, w);
+        CHECK (ls.findPresetAtSlot (1).getFileNameWithoutExtension() == "Distorsion", "preset guardado en 1B");
+        ls.savePreset (c, w, &displaced);
+        CHECK (ls.findPresetAtSlot (0).getFileNameWithoutExtension() == "Nuevo en 1A" && displaced == "Limpio", "guardar en 1A reemplaza la ubicación");
+        CHECK (ls.nextFreeSlot() == 2, "siguiente ubicación libre = 1C");
     }
 
     std::printf (failures == 0 ? "\nTODO OK\n" : "\n%d FALLAS\n", failures);

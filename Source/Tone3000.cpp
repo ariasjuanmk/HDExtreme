@@ -74,7 +74,82 @@ Library::Kind Tone3000::kindForGear (const String& gear, const String& format)
 }
 
 //==============================================================================
-void Tone3000::browse (Library::Kind kind, Done done)
+bool Tone3000::canShowInsideApp()
+{
+    String reason;
+    return t3k::isWebViewFlowAvailable (reason);
+}
+
+static std::unique_ptr<t3k::AuthFlow> makeFlow (Component* centreOn)
+{
+    // Dentro de la app si hay WebView2; si no, el navegador del sistema.
+    return t3k::makeAuthFlow (Tone3000::canShowInsideApp() ? t3k::FlowMode::embeddedWebView : t3k::FlowMode::systemBrowser, centreOn);
+}
+
+void Tone3000::connect (std::function<void (bool, String)> done, Component* centreOn)
+{
+    if (! hasKey()) { done (false, String (CharPointer_UTF8 ("Falta la clave de TONE3000 (t3k_pub_...)."))); return; }
+    if (isConnected()) { done (true, {}); return; }
+    if (shared->flow != nullptr && shared->flow->isActive()) { done (false, "Ya hay una ventana de TONE3000 abierta."); return; }
+    t3k::FlowRequest req;
+    req.kind = t3k::FlowRequest::Kind::login;
+    std::weak_ptr<bool> weak = alive;
+    shared->flow = makeFlow (centreOn);
+    shared->flow->start (req, [weak, done] (t3k::FlowResult r)
+    {
+        auto a = weak.lock();
+        if (a == nullptr || ! *a) return;
+        done (r.connected(), r.connected() ? String ("Cuenta de TONE3000 conectada.") : (r.canceled() ? String ("Cancelado.") : "TONE3000: " + r.error));
+    });
+}
+
+void Tone3000::listFeed (Feed feed, Library::Kind kind, std::function<void (bool, String, juce::Array<ToneInfo>)> done)
+{
+    std::weak_ptr<bool> weak = alive;
+    const String gear = kind == Library::Kind::amp ? "amp" : kind == Library::Kind::pedal ? "pedal" : "cab";
+    auto finish = [weak, done, kind] (const t3k::Error* err, juce::Array<t3k::Tone> tones)
+    {
+        auto a = weak.lock();
+        if (a == nullptr || ! *a) return;
+        if (err != nullptr) { done (false, err->userMessage ("TONE3000"), {}); return; }
+        juce::Array<ToneInfo> out;
+        for (auto& t : tones)
+        {
+            ToneInfo i;
+            i.id = t.id; i.title = t.title; i.creator = t.user.creatorName(); i.gear = t.gear;
+            i.format = t.format; i.license = t.license; i.downloads = t.downloadsCount;
+            i.kind = kindForGear (t.gear, t.format);
+            if (i.kind == kind) out.add (i);
+        }
+        done (true, {}, out);
+    };
+
+    switch (feed)
+    {
+        case Feed::trending:
+            shared->client.listTrendingTones (gear, [finish] (t3k::Result<juce::Array<t3k::Tone>> r)
+                { if (r.ok()) finish (nullptr, *r); else finish (&r.error, {}); });
+            break;
+        case Feed::latest:
+            shared->client.listLatestTones ([finish] (t3k::Result<juce::Array<t3k::Tone>> r)
+                { if (r.ok()) finish (nullptr, *r); else finish (&r.error, {}); });
+            break;
+        case Feed::favorites:
+        case Feed::downloaded:
+        {
+            t3k::ListLibraryParams p;
+            p.gear = kind == Library::Kind::cab ? String() : gear;
+            p.pageSize = 100;
+            auto cb = [finish] (t3k::Result<t3k::Page<t3k::Tone>> r)
+                { if (r.ok()) finish (nullptr, r->data); else finish (&r.error, {}); };
+            if (feed == Feed::favorites) shared->client.listFavoritedTones (p, cb);
+            else                         shared->client.listDownloadedTones (p, cb);
+            break;
+        }
+    }
+}
+
+void Tone3000::browse (Library::Kind kind, Done done, Component* centreOn)
 {
     if (! hasKey())
     {
@@ -91,8 +166,9 @@ void Tone3000::browse (Library::Kind kind, Done done)
     req.kind = t3k::FlowRequest::Kind::selectTone;
     req.catalog = catalogFor (kind);
 
+    lastCentreOn = centreOn;
     std::weak_ptr<bool> weak = alive;
-    shared->flow = t3k::makeAuthFlow (t3k::FlowMode::systemBrowser);
+    shared->flow = makeFlow (centreOn);
     shared->flow->start (req, [this, weak, kind, done] (t3k::FlowResult r)
     {
         auto a = weak.lock();
@@ -165,7 +241,7 @@ void Tone3000::loadToneFlow (int toneId, int preferredModelId, Library::Kind kin
     req.catalog = catalogFor (kind);
 
     std::weak_ptr<bool> weak = alive;
-    shared->flow = t3k::makeAuthFlow (t3k::FlowMode::systemBrowser);
+    shared->flow = makeFlow (lastCentreOn.getComponent());
     shared->flow->start (req, [this, weak, toneId, preferredModelId, kind, done] (t3k::FlowResult r)
     {
         auto a = weak.lock();

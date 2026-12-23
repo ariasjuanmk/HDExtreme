@@ -40,6 +40,11 @@ HDXProcessor::HDXProcessor()
     globalSettings = std::make_unique<PropertiesFile> (opts);
     switches.fromVar (JSON::parse (globalSettings->getValue ("switches")));
     inputMode = jlimit (0, 2, globalSettings->getIntValue ("inputMode", 2));
+    for (int i = 0; i < 4; ++i)
+    {
+        const int v = globalSettings->getIntValue ("foot" + String::charToString ((juce_wchar) ('A' + i)), footParam[(size_t) i]);
+        if (isPositiveAndBelow (v, (int) P::count) && P::info (v).isSwitch) footParam[(size_t) i] = v;
+    }
 
     startTimerHz (30);
 }
@@ -73,7 +78,7 @@ void HDXProcessor::processBlock (AudioBuffer<float>& buffer, MidiBuffer& midi)
     // MIDI (switches del POD / pedalera) -> cola para la interfaz
     for (const auto meta : midi)
     {
-        if (meta.numBytes <= 0 || meta.numBytes > 3) continue;
+        if (meta.numBytes <= 0 || meta.numBytes > 64) continue;
         const auto scope = midiFifo.write (1);
         if (scope.blockSize1 > 0)
         {
@@ -126,7 +131,13 @@ void HDXProcessor::timerCallback()
             MidiMessage m (raw.bytes, raw.size);
             midiLog.insert (0, Time::getCurrentTime().toString (false, true, true, true) + "   " + SwitchMap::describeMidi (m));
             if (midiLog.size() > 14) midiLog.removeRange (14, midiLog.size());
-            handleSwitchResult (switches.handleMidi (m, Time::getMillisecondCounterHiRes()));
+            auto res = switches.handleMidi (m, Time::getMillisecondCounterHiRes());
+            // El modo sigue al POD: cambio de preset = modo Preset; switch de bloque (SysEx) = modo Pedal.
+            if (res.presetSlot >= 0) podMode = 0;
+            if (m.isSysEx())
+                for (auto& h : res.hits)
+                    if (switches.entries()[(size_t) h.entry].action.type == SwitchAction::togglePedal) podMode = 1;
+            handleSwitchResult (res);
             changed = true;
         }
     };
@@ -140,10 +151,37 @@ void HDXProcessor::handleSwitchResult (const SwitchMap::Result& r)
     if (r.learned)
     {
         saveSwitches();
-        setStatus ("Switch asignado.");
+        setStatus ("Switch asignado: " + switches.entries()[(size_t) r.learnedEntry].action.label());
     }
-    for (int a : r.actions) runAction (a);
-    if (r.presetIndex >= 0) loadPresetByIndex (r.presetIndex);
+    for (auto& h : r.hits)
+    {
+        if (h.entry < 0 || h.entry >= (int) switches.entries().size()) continue;
+        const auto& a = switches.entries()[(size_t) h.entry].action;
+        switch (a.type)
+        {
+            case SwitchAction::togglePedal:
+                if (h.state < 0) togglePedal (a.param);
+                else
+                {
+                    // El POD dice el estado: copiarlo (así su luz y HD Extreme coinciden).
+                    setParam (a.param, (float) h.state);
+                    setStatus (String::fromUTF8 (P::info (a.param).label) + (h.state ? ": PRENDIDO" : ": apagado"));
+                }
+                break;
+            case SwitchAction::expression:
+            {
+                const auto& in = P::info (a.param);
+                setParam (a.param, in.min + h.value * (in.max - in.min));
+                break;
+            }
+            case SwitchAction::nextPreset: stepPreset (+1); break;
+            case SwitchAction::prevPreset: stepPreset (-1); break;
+            case SwitchAction::bankUp:     stepBank (+1); break;
+            case SwitchAction::bankDown:   stepBank (-1); break;
+            case SwitchAction::tapTempo:   tapTempo(); break;
+        }
+    }
+    if (r.presetSlot >= 0) loadPresetAtSlot (r.presetSlot);
 }
 
 void HDXProcessor::handleKey (int keyCode)
@@ -159,17 +197,25 @@ void HDXProcessor::saveSwitches()
     globalSettings->saveIfNeeded();
 }
 
-void HDXProcessor::runAction (int idx)
+void HDXProcessor::pressFootswitch (int letter)
 {
-    if (idx < 0 || idx >= (int) switches.entries().size()) return;
-    const auto& a = switches.entries()[(size_t) idx].action;
-    switch (a.type)
+    letter = jlimit (0, 3, letter);
+    if (podMode.load() == 0)
     {
-        case SwitchAction::togglePedal: togglePedal (a.param); break;
-        case SwitchAction::nextPreset:  stepPreset (+1); break;
-        case SwitchAction::prevPreset:  stepPreset (-1); break;
-        case SwitchAction::tapTempo:    tapTempo(); break;
+        const int bank = currentSlot < 0 ? 0 : currentSlot / 4;
+        loadPresetAtSlot (bank * 4 + letter);
     }
+    else
+        togglePedal (footParam[(size_t) letter]);
+}
+
+void HDXProcessor::setFootParam (int letter, int param)
+{
+    if (! isPositiveAndBelow (letter, 4)) return;
+    footParam[(size_t) letter] = param;
+    globalSettings->setValue ("foot" + String::charToString ((juce_wchar) ('A' + letter)), param);
+    globalSettings->saveIfNeeded();
+    sendChangeMessage();
 }
 
 void HDXProcessor::setParam (int id, float value)
@@ -190,11 +236,13 @@ void HDXProcessor::tapTempo()
     const double now = Time::getMillisecondCounterHiRes();
     if (! tapTimes.empty() && now - tapTimes.back() > 2000.0) tapTimes.clear();
     tapTimes.push_back (now);
+    lastTapMs = now;
     if (tapTimes.size() > 5) tapTimes.erase (tapTimes.begin());
     if (tapTimes.size() >= 2)
     {
         const double ms = (tapTimes.back() - tapTimes.front()) / (double) (tapTimes.size() - 1);
         setParam (P::delayMs, (float) ms);
+        tapIntervalMs = ms;
         setStatus ("Delay: " + String (roundToInt (ms)) + " ms (" + String (roundToInt (60000.0 / ms)) + " BPM)");
     }
 }
@@ -239,9 +287,24 @@ void HDXProcessor::loadFile (Library::Kind kind, const File& f)
 
 void HDXProcessor::clearPedal() { engine.clearPedal(); sendChangeMessage(); }
 
-void HDXProcessor::browseTone3000 (Library::Kind kind)
+void HDXProcessor::downloadTone3000 (int toneId, Library::Kind kind)
 {
-    setStatus (String (CharPointer_UTF8 ("Abriendo TONE3000 en tu navegador: eleg\xc3\xad un tono y volv\xc3\xa9 a HD Extreme.")));
+    setStatus ("Bajando de TONE3000...");
+    auto aliveFlag = alive;
+    tone3000.fetchTone (toneId, 0, kind, [this, aliveFlag] (Tone3000::Outcome o)
+    {
+        if (! *aliveFlag) return;
+        ++libraryVersion;
+        setStatus (o.message, ! o.ok && ! o.canceled);
+        if (o.ok && ! o.files.isEmpty())
+            loadFile (o.kind, o.files.getFirst());
+    });
+}
+
+void HDXProcessor::browseTone3000 (Library::Kind kind, Component* centreOn)
+{
+    setStatus (Tone3000::canShowInsideApp() ? String (CharPointer_UTF8 ("Abriendo TONE3000: eleg\xc3\xad un tono y se baja solo."))
+                                            : String (CharPointer_UTF8 ("Abriendo TONE3000 en tu navegador: eleg\xc3\xad un tono y volv\xc3\xa9 a HD Extreme.")));
     auto aliveFlag = alive;
     tone3000.browse (kind, [this, aliveFlag] (Tone3000::Outcome o)
     {
@@ -250,7 +313,7 @@ void HDXProcessor::browseTone3000 (Library::Kind kind)
         setStatus (o.message, ! o.ok && ! o.canceled);
         if (o.ok && ! o.files.isEmpty())
             loadFile (o.kind, o.files.getFirst());
-    });
+    }, centreOn);
 }
 
 void HDXProcessor::fetchMissingFromTone3000()
@@ -302,6 +365,7 @@ Preset HDXProcessor::currentPreset() const
     p.ampRef = Library::refFor (engine.getAmpFile());
     p.pedalRef = Library::refFor (engine.getPedalFile());
     p.irRef = Library::refFor (engine.getIRFile());
+    p.slot = currentSlot;
     for (int i = 0; i < P::count; ++i)
         p[i] = engine.params.get (i);
     return p;
@@ -312,7 +376,9 @@ void HDXProcessor::applyPreset (const Preset& p)
     presetName = p.name;
     presetAuthor = p.author;
     for (int i = 0; i < P::count; ++i)
-        setParam (i, p[i]);
+        if (! P::isGlobal (i))
+            setParam (i, p[i]);
+    if (p.slot >= 0) currentSlot = p.slot;
 
     StringArray missing;
     missingT3K.clear();
@@ -376,13 +442,41 @@ int HDXProcessor::getCurrentPresetIndex() const
     return -1;
 }
 
+void HDXProcessor::loadPresetAtSlot (int slot)
+{
+    slot = jlimit (0, 127, slot);
+    currentSlot = slot;
+    auto f = library.findPresetAtSlot (slot);
+    if (! f.existsAsFile())
+    {
+        setStatus (SwitchMap::slotName (slot) + String::fromUTF8 (": no hay ning\xc3\xban preset guardado en esa ubicaci\xc3\xb3n."), true);
+        return;
+    }
+    Preset p;
+    auto r = library.loadPreset (f, p);
+    if (r.failed()) { setStatus (r.getErrorMessage(), true); return; }
+    p.slot = slot;
+    applyPreset (p);
+    setStatus (SwitchMap::slotName (slot) + "  " + p.name);
+}
+
 void HDXProcessor::stepPreset (int delta)
 {
-    const int count = library.listPresets().size();
-    if (count == 0) { setStatus (juce::String (juce::CharPointer_UTF8 ("Todav\303\255a no guardaste presets.")), true); return; }
-    const int cur = getCurrentPresetIndex();
-    const int next = cur < 0 ? (delta > 0 ? 0 : count - 1) : (cur + delta + count) % count;
-    loadPresetByIndex (next);
+    // Como el POD: pasa por las ubicaciones con preset (1A, 1B, ... 32D).
+    for (int i = 1; i <= 128; ++i)
+    {
+        const int s = ((currentSlot < 0 ? (delta > 0 ? -1 : 0) : currentSlot) + delta * i + 128 * 4) % 128;
+        if (library.findPresetAtSlot (s).existsAsFile()) { loadPresetAtSlot (s); return; }
+    }
+    setStatus (String::fromUTF8 ("Todav\xc3\xada no guardaste presets en ubicaciones (1A, 1B...)."), true);
+}
+
+void HDXProcessor::stepBank (int delta)
+{
+    // Como A+B / B+C en el HD300: mismo switch (A-D) en el banco siguiente/anterior.
+    const int cur = currentSlot < 0 ? 0 : currentSlot;
+    const int bank = ((cur / 4) + delta + 32) % 32;
+    loadPresetAtSlot (bank * 4 + cur % 4);
 }
 
 //==============================================================================
@@ -397,6 +491,7 @@ void HDXProcessor::getStateInformation (MemoryBlock& dest)
     root.setAttribute ("ir", engine.getIRFile().getFileName());
     root.setAttribute ("irPath", engine.getIRFile().getFullPathName());
     root.setAttribute ("presetName", presetName);
+    root.setAttribute ("slot", currentSlot);
     root.setAttribute ("presetAuthor", presetAuthor);
     root.setAttribute ("inputMode", inputMode.load());
     if (auto xml = apvts.copyState().createXml())
@@ -413,6 +508,7 @@ void HDXProcessor::setStateInformation (const void* data, int size)
         apvts.replaceState (ValueTree::fromXml (*params));
 
     presetName = xml->getStringAttribute ("presetName");
+    currentSlot = jlimit (-1, 127, xml->getIntAttribute ("slot", -1));
     presetAuthor = xml->getStringAttribute ("presetAuthor");
     inputMode = jlimit (0, 2, xml->getIntAttribute ("inputMode", inputMode.load()));
 

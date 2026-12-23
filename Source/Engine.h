@@ -101,5 +101,6 @@ private:
     juce::dsp::Reverb reverb;
     std::vector<float> revL, revR;
 
-    juce::SmoothedValue<float> inGain, outGain, boostGain;
+    juce::SmoothedValue<float> inGain, outGain, boostGain, volPedalGain;
+    float limGain = 1.0f;
 };

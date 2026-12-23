@@ -48,7 +48,30 @@ set_target_properties(nam_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # Fuentes del motor (sin interfaz), compartidas por la app y por las pruebas
 set(ENGINE_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/Source/Engine.cpp ${CMAKE_CURRENT_SOURCE_DIR}/Source/Library.cpp)
-set(COMMON_DEFS JUCE_USE_CURL=0 JUCE_WEB_BROWSER=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
+set(COMMON_DEFS JUCE_USE_CURL=0 JUCE_DISPLAY_SPLASH_SCREEN=0)
+
+# TONE3000 dentro de la app (ventana integrada con WebView2). Solo Windows.
+option(HDX_EMBEDDED_WEBVIEW "Catálogo de TONE3000 dentro de la app (WebView2)" ON)
+set(HDX_WEBVIEW 0)
+if(WIN32 AND HDX_EMBEDDED_WEBVIEW)
+  set(HDX_WEBVIEW 1)
+  set(HDX_WEBVIEW2_VERSION "1.0.1901.177")
+  set(_wv2_root "${CMAKE_BINARY_DIR}/webview2")
+  set(_wv2_pkg  "${_wv2_root}/Microsoft.Web.WebView2.${HDX_WEBVIEW2_VERSION}")
+  if(NOT EXISTS "${_wv2_pkg}/build/native/include/WebView2.h")
+    message(STATUS "Bajando Microsoft.Web.WebView2 ${HDX_WEBVIEW2_VERSION}")
+    file(DOWNLOAD "https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/${HDX_WEBVIEW2_VERSION}"
+         "${_wv2_root}/webview2.nupkg" STATUS _wv2_status)
+    list(GET _wv2_status 0 _wv2_code)
+    if(NOT _wv2_code EQUAL 0)
+      message(FATAL_ERROR "No se pudo bajar el SDK de WebView2 (${_wv2_status}). Usá -DHDX_EMBEDDED_WEBVIEW=OFF")
+    endif()
+    file(ARCHIVE_EXTRACT INPUT "${_wv2_root}/webview2.nupkg" DESTINATION "${_wv2_pkg}")
+  endif()
+  if(NOT JUCE_WEBVIEW2_PACKAGE_LOCATION)
+    set(JUCE_WEBVIEW2_PACKAGE_LOCATION "${_wv2_root}")
+  endif()
+endif()
 
 # ---------------------------------------------------------------------------
 # HD Extreme: programa independiente (Standalone) + plugin VST3 (Reaper, Cubase...)
@@ -61,6 +84,7 @@ juce_add_plugin(HDExtreme
   PLUGIN_MANUFACTURER_CODE Hdxt
   PLUGIN_CODE Hdx1
   FORMATS Standalone VST3
+  NEEDS_WEBVIEW2 ${HDX_WEBVIEW}
   IS_SYNTH FALSE
   NEEDS_MIDI_INPUT TRUE
   NEEDS_MIDI_OUTPUT FALSE
@@ -79,6 +103,7 @@ target_sources(HDExtreme PRIVATE
   Source/PluginProcessor.cpp
   Source/PluginEditor.cpp
   Source/StandaloneApp.cpp
+  Source/Wizard.cpp
   Source/Tone3000.cpp
   Source/T3K/Types.cpp
   Source/T3K/Http.cpp
@@ -87,6 +112,9 @@ target_sources(HDExtreme PRIVATE
   Source/T3K/Client.cpp
   Source/T3K/LoopbackServer.cpp
   Source/T3K/AuthFlow.cpp)
+if(HDX_WEBVIEW)
+  target_sources(HDExtreme PRIVATE Source/T3K/WebViewAuthFlow.cpp)
+endif()
 
 # TONE3000: clave pública de la app (t3k_pub_...). Es segura para incluir en el programa.
 set(T3K_PUBLISHABLE_KEY "$ENV{T3K_PUBLISHABLE_KEY}" CACHE STRING "Clave pública de TONE3000 (t3k_pub_...)")
@@ -109,7 +137,9 @@ endif()
 target_include_directories(HDExtreme PRIVATE Source Source/T3K)
 target_compile_definitions(HDExtreme PUBLIC
   HDX_T3K_KEY="${T3K_PUBLISHABLE_KEY}"
-  T3K_EMBEDDED_WEBVIEW=0
+  T3K_EMBEDDED_WEBVIEW=${HDX_WEBVIEW}
+  JUCE_WEB_BROWSER=${HDX_WEBVIEW}
+  $<$<BOOL:${HDX_WEBVIEW}>:JUCE_USE_WIN_WEBVIEW2_WITH_STATIC_LINKING=1>
   ${COMMON_DEFS}
   JUCE_VST3_CAN_REPLACE_VST2=0
   JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1
@@ -137,17 +167,17 @@ target_link_libraries(HDExtreme
 option(HDX_TESTS "Compilar pruebas" ON)
 if(HDX_TESTS)
   juce_add_console_app(EngineTest PRODUCT_NAME "EngineTest")
-  target_sources(EngineTest PRIVATE Tests/EngineTest.cpp ${ENGINE_SOURCES})
+  target_sources(EngineTest PRIVATE Tests/EngineTest.cpp ${ENGINE_SOURCES} Source/Switches.cpp)
   target_include_directories(EngineTest PRIVATE Source)
-  target_compile_definitions(EngineTest PRIVATE ${COMMON_DEFS})
-  target_link_libraries(EngineTest PRIVATE nam_core juce::juce_dsp juce::juce_audio_formats
+  target_compile_definitions(EngineTest PRIVATE ${COMMON_DEFS} JUCE_WEB_BROWSER=0)
+  target_link_libraries(EngineTest PRIVATE nam_core juce::juce_dsp juce::juce_audio_formats juce::juce_gui_basics
     juce::juce_recommended_config_flags)
 endif()
 
 if(HDX_TESTS AND NOT APPLE)
   juce_add_console_app(PluginHostTest PRODUCT_NAME "PluginHostTest")
   target_sources(PluginHostTest PRIVATE Tests/PluginHostTest.cpp)
-  target_compile_definitions(PluginHostTest PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1 ${COMMON_DEFS})
+  target_compile_definitions(PluginHostTest PRIVATE JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1 JUCE_WEB_BROWSER=0 ${COMMON_DEFS})
   target_link_libraries(PluginHostTest PRIVATE juce::juce_audio_processors juce::juce_gui_basics
     juce::juce_recommended_config_flags)
 endif()

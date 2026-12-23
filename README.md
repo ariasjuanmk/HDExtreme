@@ -8,7 +8,10 @@ Pedalera completa para guitarra en la computadora, pensada para usar un **Line 6
 - **Buscar en TONE3000** desde la app: elegís un ampli, pedal o caja en el catálogo y se baja a tu biblioteca con tu cuenta (Powered by TONE3000).
 - **Biblioteca** de Amps, Pedales (`.nam`) y Cajas (`.wav`): también podés arrastrar tus archivos.
 - **Presets** con todo y **paquetes `.hdextreme`** para compartir. Lo bajado de TONE3000 no se redistribuye: viaja como referencia y cada uno lo baja con su cuenta.
-- **Switches**: "Aprender MIDI" para los switches del POD o de cualquier pedalera MIDI USB, cambio de preset del POD → cambio de preset en HD Extreme, y atajos de teclado (1-9, flechas, T = tap tempo).
+- **Lógica del POD HD300**: fila de switches TAP · MODE · A/AMP · B/FX1 · C/FX2 · D/FX3, bancos 1A–32D, modo Preset y modo Pedal sincronizados con el POD (sus luces y las de la app coinciden), tap tempo y pedal de expresión.
+- **Asistente de primera vez**: audio, preparación del POD, switches y salida; queda guardado.
+- **Salida para consola**: mono, limitador a -1 dBFS; desde la salida XLR balanceada del POD directo a la consola.
+- **Explorar TONE3000** dentro de la app: tendencias, últimos, favoritos y descargas; en Windows el catálogo se abre en una ventana integrada (WebView2).
 - **Configuración automática** del ASIO de Line 6 a 48 kHz / 128 muestras.
 
 > HD Extreme es un proyecto independiente y no está afiliado a Line 6. "POD" y "Line 6" son marcas de sus dueños.
